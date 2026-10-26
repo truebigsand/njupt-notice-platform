@@ -7,9 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "db:pull": "prisma db pull --schema prisma/console.prisma && prisma db pull --schema prisma/notice.prisma",
-    "db:generate": "prisma generate --schema prisma/console.prisma && prisma generate --schema prisma/notice.prisma",
-    "db:studio": "prisma studio --schema prisma/console.prisma"
+    "db:pull": "prisma db pull --schema prisma/console/schema.prisma && prisma db pull --schema prisma/notice/schema.prisma",
+    "db:generate": "prisma generate --schema prisma/console/schema.prisma && prisma generate --schema prisma/notice/schema.prisma",
+    "db:studio": "prisma studio --schema prisma/console/schema.prisma"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
