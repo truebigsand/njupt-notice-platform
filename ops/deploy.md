@@ -78,3 +78,18 @@ PGPASSWORD=...
    - 本地用 npm 装一遍依赖、重新构建，上传扁平 `node_modules`（约 150–250 MB）
    - 或者改用 `npm ci` 复现（需要提交 `package-lock.json`）
 2. **jobs 的 venv 建不出来**：infra 的 `python3 -m venv` 报 `ensurepip is not available`（缺 `python3.14-venv` 包）。当前先把 `JOBS_PYTHON` 指向现成的 `/opt/njupt-console/.venv/bin/python`，它的 httpx / psycopg / websockets 都在；代价是旧控制台目录不能删。
+
+## 2026-10-26 实际切换记录
+
+已按这条路走完：
+
+1. 包管理器统一到 npm（`package-lock.json` 入库）；`nodemailer` 固定 `^8`，因为 `next-auth@5` 的 peer 上限是 8
+2. 构建产物 `.next/standalone` 用 npm 的扁平 `node_modules`，pnpm 的符号链接结构会在服务器上丢包
+3. Prisma 两个 schema 都加了 `binaryTargets = ["native", "debian-openssl-3.0.x"]`，`next.config.ts` 里用 `outputFileTracingIncludes` 把 `.so.node` 带进 standalone；否则线上报找不到查询引擎
+4. jobs 的 venv 建在 `/opt/njupt-jobs/.venv`（`apt install python3.14-venv` 之后 `python3 -m venv`），依赖 httpx / psycopg[binary] / websockets
+5. 1Panel（node-c）里：`notice.example.com` 的反代改写 `proxy/njupt-notice.conf` 的上游 8098 → 8100；`console.example.com` 的 `proxy/root.conf` 换成 `return 301 https://notice.example.com/console`；改完把主配置原样写回触发 reload
+6. `njupt-web` 只监听 `192.0.2.20:8100`（unit 里 `HOSTNAME` 决定），本机 127.0.0.1 不监听
+7. 旧服务 `njupt-console`、`njupt-notice-dashboard` 已 `disable --now`；`njupt-notice-notifier` 继续跑，其 `notice.env` 的 `CONSOLE_URL` 改成 `http://192.0.2.20:8100`
+8. core 上 `watchdog.json` 三个目标改成 `http://192.0.2.20:8100/`、`http://192.0.2.20:8100/healthz`、`https://notice.example.com/healthz`
+
+回滚（当天有效）：1Panel 把两个站点的 proxy 配置改回原来的上游（8098 / 8099 与子域反代），`systemctl enable --now njupt-console njupt-notice-dashboard`，`systemctl stop njupt-web`。

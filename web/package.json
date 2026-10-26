@@ -19,7 +19,7 @@
     "lucide-react": "^1.61.0",
     "next": "16.4.3",
     "next-auth": "5.0.0-beta.32",
-    "nodemailer": "^10.2.1",
+    "nodemailer": "^8.0.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "shadcn": "^4.22.1",
@@ -47,5 +47,11 @@
       "esbuild",
       "sharp"
     ]
+  },
+  "allowScripts": {
+    "prisma@6.19.3": true,
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "unrs-resolver@1.12.2": true
   }
 }

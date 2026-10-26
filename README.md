@@ -15,15 +15,17 @@
 
 ```bash
 cd web
-pnpm install
+npm install
 cp .env.example .env    # 填入两个数据库地址与 Auth.js 的三个变量
-pnpm db:generate
-pnpm dev
+npm run db:generate
+npm run dev
 ```
 
 ## 约定
 
-- 数据库表结构以 `web/prisma/console.prisma` 与 `web/prisma/notice.prisma` 为准；改表用 `pnpm exec prisma migrate dev --schema <该文件>`，不手改线上库
+- 数据库表结构以 `web/prisma/console.prisma` 与 `web/prisma/notice.prisma` 为准；改表用 `npx prisma migrate dev --schema <该文件>`，不手改线上库
+- 两个 schema 都声明了 `binaryTargets = ["native", "debian-openssl-3.0.x"]`：在 Windows 上开发、在 Debian 上运行，少了这一行线上会报找不到查询引擎
 - 两个库各自一个 Prisma client，生成到 `web/src/generated/{console,notice}`，不入库
 - 登录只有 Authentik 一条路径（Auth.js，JWT 会话 30 天）；控制台全部页面需要登录，看板的读页面公开、写操作需要登录
 - 机器接口 `/api/notify`、`/api/monitor` 用内部令牌，不经过 Auth.js
+- 读报的抓取与解析只在 `jobs/app/reading.py` 里实现一份：网页上的预览、立即发送按 `JOBS_PYTHON` 调这个模块，与定时器共用同一套逻辑

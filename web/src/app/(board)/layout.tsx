@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { connection } from "next/server"
 
 import { auth, signIn, signOut } from "@/auth"
 import { SiteNav } from "@/components/site-nav"
@@ -13,6 +14,7 @@ const ITEMS = [
 ]
 
 export default async function BoardLayout({ children }: { children: React.ReactNode }) {
+  await connection()
   const session = await auth()
   const user = session?.user
 
