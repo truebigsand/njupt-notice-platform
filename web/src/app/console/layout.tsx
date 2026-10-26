@@ -5,6 +5,7 @@ import { requireUser, userName } from "@/lib/guard"
 
 const ITEMS = [
   { href: "/console", label: "概览" },
+  { href: "/console/notice", label: "通知看板" },
   { href: "/console/channels", label: "通知通道" },
   { href: "/console/reading", label: "读报" },
   { href: "/console/monitor", label: "监测" },

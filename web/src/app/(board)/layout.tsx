@@ -10,7 +10,6 @@ const ITEMS = [
   { href: "/", label: "事项" },
   { href: "/calendar", label: "日历" },
   { href: "/groups", label: "群" },
-  { href: "/maintain", label: "维护" },
 ]
 
 export default async function BoardLayout({ children }: { children: React.ReactNode }) {

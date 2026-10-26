@@ -2,148 +2,168 @@ import { connection } from "next/server"
 import Link from "next/link"
 
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { editable } from "@/lib/config"
 import { db, noticeDb } from "@/lib/db"
-import { ago, fmt, fmtClock, fmtMonthDay, secondsSince } from "@/lib/format"
+import { ago, fmt, fmtClock, secondsSince } from "@/lib/format"
 
 export const instant = false
 
+const STALE_MIN = 15
+
+function dayOf(value: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(value)
+}
+
+type Row = {
+  href: string
+  name: string
+  ok: boolean | null
+  state: string
+  detail: string
+  at?: string
+}
+
 export default async function ConsoleOverviewPage() {
   await connection()
-  const [tests, pushes, newItems] = await Promise.all([
-    db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 4 }),
-    db.reading_pushes.findMany({
-      orderBy: { sent_at: "desc" },
-      take: 4,
-      include: { readings: true },
-    }),
+
+  const [probes, beats, gaps, newItems, pushes, tests, events] = await Promise.all([
+    db.monitor_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
+    noticeDb.heartbeat.findMany({ orderBy: { id: "asc" } }),
+    noticeDb.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
+      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
+      WHERE detected_at > now() - interval '24 hours'`,
     noticeDb.items.count({ where: { status: "new" } }).catch(() => null),
+    db.reading_pushes.findMany({ orderBy: { sent_at: "desc" }, take: 5, include: { readings: true } }),
+    db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 1 }),
+    db.events.findMany({ orderBy: { ts: "desc" }, take: 5 }),
   ])
 
-  const conf = editable()
-  const sendAt = conf["reading.send_at"] || "18:30"
+  const probeAt = probes.length
+    ? probes.reduce((max, row) => (row.checked_at > max ? row.checked_at : max), probes[0].checked_at)
+    : null
+  const probeAge = secondsSince(probeAt)
+  const probeStale = probeAge === null || probeAge > STALE_MIN * 60
+  const probeBad = probes.filter((row) => !row.ok)
+
+  const beatBad = beats.filter((row) => {
+    const age = secondsSince(row.last_seen_at)
+    if (row.id === 1) return age === null || age > 600 || Boolean(row.disconnected_since)
+    return (age ?? 0) > 360
+  })
+  const gapCount = Number(gaps[0]?.n ?? 0)
+
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date())
+  const todayPush = pushes.find((row) => row.kind === "daily" && row.ok && dayOf(row.sent_at) === today)
   const lastPush = pushes[0]
   const lastTest = tests[0]
+
+  const rows: Row[] = [
+    {
+      href: "/console/monitor",
+      name: "探活",
+      ok: probeStale ? false : probeBad.length === 0,
+      state: probeStale ? "失联" : probeBad.length ? `${probeBad.length} 项异常` : "正常",
+      detail: probeStale
+        ? `超过 ${STALE_MIN} 分钟没有新数据`
+        : probeBad.length
+          ? probeBad.map((row) => row.name).join("、")
+          : `${probes.length} 项全部通过`,
+      at: probeAt ? `${fmt(probeAt)}（${ago(probeAge)}）` : undefined,
+    },
+    {
+      href: "/console/notice",
+      name: "通知看板",
+      ok: beatBad.length === 0,
+      state: beatBad.length ? `${beatBad.length} 个组件异常` : "正常",
+      detail: `近 24 小时缺口 ${gapCount} 处 · 待办 ${newItems ?? "—"} 条`,
+      at: beats[0] ? `${fmt(beats[0].last_seen_at)}（${ago(secondsSince(beats[0].last_seen_at))}）` : undefined,
+    },
+    {
+      href: "/console/reading",
+      name: "读报",
+      ok: todayPush ? true : lastPush ? null : false,
+      state: todayPush ? "今天已发" : lastPush ? "今天未发" : "还没有推送",
+      detail: lastPush?.readings?.title ?? "每天按点抓取一篇英文报道",
+      at: lastPush ? `${fmt(lastPush.sent_at)}（${ago(secondsSince(lastPush.sent_at))}）` : undefined,
+    },
+    {
+      href: "/console/channels",
+      name: "通道",
+      ok: lastTest ? lastTest.ok : null,
+      state: lastTest ? (lastTest.ok ? "最近一次成功" : "最近一次失败") : "没测过",
+      detail: lastTest?.note ?? "邮件与 QQ 各发一条即知",
+      at: lastTest ? `${fmt(lastTest.ts)}（${ago(secondsSince(lastTest.ts))}）` : undefined,
+    },
+  ]
+
+  const badgeClass = (ok: boolean | null) => (ok === true ? "bg-emerald-600 text-white" : undefined)
+  const badgeVariant = (ok: boolean | null) => (ok === false ? ("destructive" as const) : ("secondary" as const))
 
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-xl font-semibold">概览</h1>
         <span className="text-xs text-muted-foreground">
-          <Link className="hover:underline" href="/">
+          当前 {fmtClock(new Date())} ·{" "}
+          <Link className="underline-offset-4 hover:underline" href="/">
             看板
           </Link>
-          {" · "}
-          待办 {newItems === null ? "—（读不到通知库）" : `${newItems} 条`}
-          {" · "}
-          读报每天 {sendAt}
         </span>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>读报</CardTitle>
-            <CardDescription>
-              {lastPush
-                ? `最近一次推送 ${fmt(lastPush.sent_at)}（${ago(secondsSince(lastPush.sent_at))}）`
-                : "还没有推送记录"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-sm">
-            {pushes.length === 0 ? (
-              <p className="text-muted-foreground">每天按点抓取一篇英文报道并发到邮箱。</p>
-            ) : (
-              pushes.map((item) => (
-                <div key={String(item.id)} className="flex items-baseline gap-2">
-                  <span className="shrink-0 tabular-nums text-muted-foreground">{fmtMonthDay(item.sent_at)} {fmtClock(item.sent_at)}</span>
-                  <span className="min-w-0 flex-1 truncate">
-                    {item.readings ? (
-                      <a className="hover:underline" href={item.readings.url} target="_blank" rel="noreferrer">
-                        {item.readings.title || item.readings.url}
-                      </a>
-                    ) : (
-                      "（已删除）"
-                    )}
-                  </span>
-                  {item.ok ? null : <Badge variant="destructive">失败</Badge>}
-                </div>
-              ))
-            )}
-            <div className="pt-1">
-              <Button render={<Link href="/console/reading" />} variant="outline" size="sm">
-                打开读报
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>通道</CardTitle>
-            <CardDescription>
-              {lastTest
-                ? `最近测试 ${fmt(lastTest.ts)}（${lastTest.channel} · ${lastTest.ok ? "成功" : "失败"}）`
-                : "还没有测试记录"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-sm">
-            <div className="flex justify-between gap-3">
-              <span className="shrink-0 text-muted-foreground">邮件</span>
-              <span className="truncate text-right">
-                {conf["channels.smtp_host"]
-                  ? `${conf["channels.smtp_user"]} → ${conf["channels.smtp_to"] || conf["channels.smtp_user"]}`
-                  : "未配置"}
-              </span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="shrink-0 text-muted-foreground">QQ</span>
-              <span className="truncate text-right">
-                {conf["channels.qq_url"]
-                  ? `${conf["channels.qq_url"]}（收件 ${conf["channels.qq_default_uin"] || "未设"}）`
-                  : "未配置"}
-              </span>
-            </div>
-            <div className="pt-1">
-              <Button render={<Link href="/console/channels" />} variant="outline" size="sm">
-                打开通道
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>最近通道测试</CardTitle>
-          <CardDescription>点一下立刻发出并留一条记录，不等任何定时任务。</CardDescription>
+          <CardTitle>今日状态</CardTitle>
+          <CardDescription>每行只给结论，详情在各自页面。</CardDescription>
+        </CardHeader>
+        <CardContent className="divide-y p-0 text-sm">
+          {rows.map((row) => (
+            <div key={row.name} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+              <span className="w-20 shrink-0 font-medium">{row.name}</span>
+              <Badge variant={badgeVariant(row.ok)} className={badgeClass(row.ok)}>
+                {row.state}
+              </Badge>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground" title={row.detail}>
+                {row.detail}
+              </span>
+              {row.at ? <span className="shrink-0 tabular-nums text-muted-foreground">{row.at}</span> : null}
+              <Link className="shrink-0 text-primary underline-offset-4 hover:underline" href={row.href}>
+                打开
+              </Link>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>最近事件</CardTitle>
+          <CardDescription>读报、登录与监测自检留下的记录，最多五条。</CardDescription>
         </CardHeader>
         <CardContent>
-          {tests.length === 0 ? (
-            <p className="text-sm text-muted-foreground">还没有测试记录。</p>
+          {events.length === 0 ? (
+            <p className="text-sm text-muted-foreground">还没有事件。</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-40">时间</TableHead>
-                  <TableHead className="w-20">通道</TableHead>
-                  <TableHead className="w-20">结果</TableHead>
-                  <TableHead>说明</TableHead>
+                  <TableHead className="w-20">级别</TableHead>
+                  <TableHead className="w-24">来源</TableHead>
+                  <TableHead>内容</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {tests.map((row) => (
+                {events.map((row) => (
                   <TableRow key={String(row.id)}>
                     <TableCell className="tabular-nums">{fmt(row.ts)}</TableCell>
-                    <TableCell>{row.channel}</TableCell>
                     <TableCell>
-                      <Badge variant={row.ok ? "secondary" : "destructive"}>{row.ok ? "成功" : "失败"}</Badge>
+                      <Badge variant={row.level === "error" ? "destructive" : "secondary"}>{row.level}</Badge>
                     </TableCell>
-                    <TableCell className="max-w-0 truncate text-muted-foreground" title={row.note}>
-                      {row.note}
+                    <TableCell className="text-muted-foreground">{row.source}</TableCell>
+                    <TableCell className="max-w-0 truncate text-muted-foreground" title={row.message}>
+                      {row.message}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -152,14 +172,6 @@ export default async function ConsoleOverviewPage() {
           )}
         </CardContent>
       </Card>
-
-      <p className="text-xs text-muted-foreground">
-        服务心跳、采集缺口与运行事件在
-        <Link className="mx-1 underline-offset-4 hover:underline" href="/console/monitor">
-          监测
-        </Link>
-        页；事项本身在看板里改。
-      </p>
     </>
   )
 }

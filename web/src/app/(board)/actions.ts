@@ -54,24 +54,3 @@ export async function toggleGroup(formData: FormData) {
   revalidatePath("/groups")
   redirect(`/groups?msg=${encodeURIComponent(`${gid} 已${on ? "启用" : "停用"}`)}`)
 }
-
-export async function expireOverdue() {
-  await requireUser()
-  const n = await noticeDb.$executeRaw`
-    UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()`
-  revalidatePath("/maintain")
-  redirect(`/maintain?msg=${encodeURIComponent(`${n} 条已标记为过期`)}`)
-}
-
-export async function flushNow() {
-  await requireUser()
-  const jid = await submitJob("flush")
-  redirect(`/maintain?job=${jid}`)
-}
-
-export async function pullHistory(formData: FormData) {
-  await requireUser()
-  const days = Number(formData.get("days") ?? 3) || 3
-  const jid = await submitJob("history", String(days))
-  redirect(`/maintain?job=${jid}`)
-}
