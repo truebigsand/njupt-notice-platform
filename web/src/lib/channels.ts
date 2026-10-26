@@ -23,10 +23,24 @@ export function nameFor(kind: string): string {
 /** 给一个 QQ 号发私聊（OneBot v11 WS），默认取配置里的收件人。 */
 export async function sendQQ(text: string, uin?: number | string): Promise<Result> {
   const c = channels()
-  const url = String(c.qq_url ?? "").trim()
-  if (!url) return [false, "QQ 通道未配置"]
+  const raw = String(c.qq_url ?? "").trim()
+  if (!raw) return [false, "QQ 通道未配置"]
   const target = uin || c.qq_default_uin
   if (!target) return [false, "没有收件 QQ 号"]
+
+  // 内置 WebSocket 不能带请求头，OneBot 的令牌走 access_token 查询参数
+  let url = raw
+  const token = String(c.qq_token ?? "").trim()
+  if (token) {
+    try {
+      const parsed = new URL(raw)
+      parsed.searchParams.set("access_token", token)
+      url = parsed.toString()
+    } catch {
+      url = `${raw}${raw.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}`
+    }
+  }
+
   const echo = `console-${Date.now()}`
 
   return new Promise<Result>((resolve) => {
@@ -57,16 +71,17 @@ export async function sendQQ(text: string, uin?: number | string): Promise<Resul
     })
     socket.addEventListener("message", (event) => {
       try {
-        const payload = JSON.parse(String(event.data)) as { echo?: string; status?: string; retcode?: number }
-        if (payload.echo === echo) {
-          const ok = payload.status === "ok" || payload.retcode === 0
-          done([ok, JSON.stringify(payload).slice(0, 300)])
-        }
+        const payload = JSON.parse(String(event.data)) as { echo?: string; status?: string; retcode?: number; message?: string }
+        // 上行事件（meta_event 等）没有 retcode，跳过；动作回执一定有
+        if (payload.echo !== echo && payload.retcode === undefined) return
+        const ok = payload.status === "ok" || payload.retcode === 0
+        const note = ok ? JSON.stringify(payload).slice(0, 300) : `retcode ${payload.retcode}${payload.message ? ` ${payload.message}` : ""}`
+        done([ok, note])
       } catch {
         // 非 JSON 帧忽略
       }
     })
-    socket.addEventListener("error", () => done([false, `连接 ${url} 失败`]))
+    socket.addEventListener("error", () => done([false, "连接 OneBot 失败，检查地址与令牌"]))
     socket.addEventListener("close", () => done([false, "OneBot 连接已关闭"]))
   })
 }

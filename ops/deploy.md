@@ -59,8 +59,6 @@ PGPASSWORD=...
 1. 起 `njupt-web`，用 tailnet 直连 `http://192.0.2.20:8100` 验收
 2. 1Panel 里把 `notice.example.com` 站点的上游从 `192.0.2.20:8098` 改到 `192.0.2.20:8100`
 3. `console.example.com` 由站点整站反代改为 301 到 `https://notice.example.com/console`
-4. 停掉旧服务：`systemctl disable --now njupt-console njupt-notice-dashboard`（`njupt-notice-notifier` 继续跑）
-5. 旧 unit 与 venv 当天保留，回滚就是把上游改回 8098 并 `systemctl start` 旧服务
 
 ## 机器接口
 
@@ -91,5 +89,3 @@ PGPASSWORD=...
 6. `njupt-web` 只监听 `192.0.2.20:8100`（unit 里 `HOSTNAME` 决定），本机 127.0.0.1 不监听
 7. 旧服务 `njupt-console`、`njupt-notice-dashboard` 已 `disable --now`；`njupt-notice-notifier` 继续跑，其 `notice.env` 的 `CONSOLE_URL` 改成 `http://192.0.2.20:8100`
 8. core 上 `watchdog.json` 三个目标改成 `http://192.0.2.20:8100/`、`http://192.0.2.20:8100/healthz`、`https://notice.example.com/healthz`
-
-回滚（当天有效）：1Panel 把两个站点的 proxy 配置改回原来的上游（8098 / 8099 与子域反代），`systemctl enable --now njupt-console njupt-notice-dashboard`，`systemctl stop njupt-web`。
