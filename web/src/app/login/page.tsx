@@ -1,3 +1,5 @@
+import Link from "next/link"
+
 import { signIn } from "@/auth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -24,26 +26,34 @@ export default async function LoginPage(props: { searchParams: Promise<{ callbac
   const next = safeNext(callbackUrl)
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-6 p-6">
+    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-4 p-6">
+      <Link href="/" className="text-center text-lg font-semibold tracking-tight">
+        NJUPT
+      </Link>
       <Card>
         <CardHeader>
-          <CardTitle>NJUPT 控制台</CardTitle>
-          <CardDescription>登录由 Authentik 统一认证，账号需在 njupt-users 组内。</CardDescription>
+          <CardTitle>登录</CardTitle>
+          <CardDescription>看板可以匿名看；控制台与看板的写操作需要登录。账号须在 njupt-users 组内。</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
           <form
             action={async () => {
               "use server"
               await signIn("authentik", { redirectTo: safeNext(callbackUrl) })
             }}
           >
-            <Button type="submit" className="w-full">用 Authentik 登录</Button>
+            <Button type="submit" className="w-full">
+              用 Authentik 登录
+            </Button>
           </form>
-          {next !== "/console" ? (
-            <p className="mt-3 text-xs text-muted-foreground">登录后回到 {next}</p>
-          ) : null}
+          <p className="text-center text-xs text-muted-foreground">登录后回到 {next}</p>
         </CardContent>
       </Card>
+      <p className="text-center text-xs text-muted-foreground">
+        <Link className="underline-offset-4 hover:underline" href="/">
+          先随便看看看板
+        </Link>
+      </p>
     </main>
   )
 }

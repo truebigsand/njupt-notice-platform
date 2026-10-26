@@ -5,7 +5,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { JobWatcher } from "@/components/job-watcher"
 import { requireUser } from "@/lib/guard"
 import { noticeDb } from "@/lib/db"
-import { fmt } from "@/lib/format"
 import { jobOf } from "@/lib/notice"
 
 import { expireOverdue, flushNow, pullHistory } from "../actions"
@@ -29,7 +28,7 @@ export default async function MaintainPage(props: {
              coalesce(sum(messages_in), 0) AS msgs, coalesce(sum(items_found), 0) AS found
       FROM llm_usage WHERE ts >= date_trunc('month', now())`,
     noticeDb.$queryRaw<Array<Record<string, unknown>>>`
-      SELECT date_trunc('day', ts)::date AS d, count(*) AS calls,
+      SELECT to_char(date_trunc('day', ts)::date, 'YYYY-MM-DD') AS d, count(*) AS calls,
              sum(prompt_tokens) AS pin, sum(output_tokens) AS pout, sum(cost_yuan) AS cost
       FROM llm_usage GROUP BY 1 ORDER BY 1 DESC LIMIT 14`,
     jobOf(jobParam),
@@ -48,40 +47,40 @@ export default async function MaintainPage(props: {
         </div>
       ) : null}
 
-      <div className="space-y-3">
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
-            <span>{Number(overdue[0]?.n ?? 0)} 条已过截止时间但仍为待办</span>
+      <Card>
+        <CardContent className="divide-y p-0 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <span>
+              <span className="tabular-nums">{Number(overdue[0]?.n ?? 0)}</span> 条已过截止时间但仍为待办
+            </span>
             <form action={expireOverdue}>
-              <Button type="submit" variant="outline">
+              <Button type="submit" variant="outline" size="sm">
                 全部标记为已过期
               </Button>
             </form>
-          </CardContent>
-        </Card>
+          </div>
 
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <span>让采集端立刻处理已缓存的群消息，不必等到批处理周期</span>
             <form action={flushNow}>
-              <Button type="submit">立即处理</Button>
+              <Button type="submit" size="sm">
+                立即处理
+              </Button>
             </form>
-          </CardContent>
-        </Card>
+          </div>
 
-        <Card>
-          <CardContent className="py-4 text-sm">
+          <div className="px-4 py-3">
             <form action={pullHistory} className="flex flex-wrap items-center gap-2">
-              <span>重新分析白名单群最近的历史消息，用于补齐停机期间的通知</span>
-              <Input name="days" defaultValue="3" className="h-8 w-16" />
-              <span>天内</span>
-              <Button type="submit" variant="outline">
+              <span className="mr-auto">重新分析白名单群最近的历史消息，用于补齐停机期间的通知</span>
+              <Input name="days" defaultValue="3" className="h-8 w-14 text-center tabular-nums" />
+              <span className="text-muted-foreground">天内</span>
+              <Button type="submit" variant="outline" size="sm">
                 分析
               </Button>
             </form>
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -117,7 +116,7 @@ export default async function MaintainPage(props: {
             <TableBody>
               {days.map((row) => (
                 <TableRow key={String(row.d)}>
-                  <TableCell className="whitespace-nowrap">{fmt(new Date(String(row.d)))}</TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums">{String(row.d)}</TableCell>
                   <TableCell>{Number(row.calls ?? 0)}</TableCell>
                   <TableCell>{Number(row.pin ?? 0)}</TableCell>
                   <TableCell>{Number(row.pout ?? 0)}</TableCell>

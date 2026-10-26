@@ -50,7 +50,7 @@ export default async function CalendarPage() {
               <section key={key} className="space-y-2">
                 <div className="flex items-baseline gap-2">
                   <h2 className="text-sm font-medium">
-                    {key.replaceAll("-", "/")} {weekday}
+                    {key} {weekday}
                   </h2>
                   <span className={delta < 0 ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{rel}</span>
                 </div>

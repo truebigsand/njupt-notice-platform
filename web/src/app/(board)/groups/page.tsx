@@ -48,9 +48,9 @@ export default async function GroupsPage(props: {
             <TableHeader>
               <TableRow>
                 <TableHead>群号</TableHead>
-                <TableHead>群名</TableHead>
-                <TableHead>人数</TableHead>
-                <TableHead>事项</TableHead>
+                <TableHead className="w-[34%]">群名</TableHead>
+                <TableHead className="text-right">人数</TableHead>
+                <TableHead className="text-right">事项</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>加入时间</TableHead>
                 {canWrite ? <TableHead className="text-right">操作</TableHead> : null}
@@ -60,9 +60,9 @@ export default async function GroupsPage(props: {
               {groups.map((g) => (
                 <TableRow key={String(g.id)}>
                   <TableCell className="whitespace-nowrap">{String(g.id)}</TableCell>
-                  <TableCell>{g.name || "—"}</TableCell>
-                  <TableCell>{g.members ?? "—"}</TableCell>
-                  <TableCell>{countMap.get(String(g.id)) ?? 0}</TableCell>
+                  <TableCell className="max-w-0 truncate" title={g.name}>{g.name || "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{g.members ?? "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{countMap.get(String(g.id)) ?? 0}</TableCell>
                   <TableCell>
                     <Badge variant={g.enabled ? "secondary" : "outline"}>{g.enabled ? "启用" : "停用"}</Badge>
                   </TableCell>
