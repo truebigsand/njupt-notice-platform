@@ -19,3 +19,6 @@ logs/
 src/generated/
 .next/
 *.tsbuildinfo
+
+# 本机私有配置（部署时由 NJUPT_CONFIG_DIR 指到 /opt/njupt/config/console）
+/web/config/

@@ -1,0 +1,119 @@
+import nodemailer from "nodemailer"
+
+import { section } from "./config"
+
+const TIMEOUT = 25_000
+
+type Result = [ok: boolean, note: string]
+
+function flag(value: unknown): boolean {
+  return ["1", "true", "yes", "on"].includes(String(value ?? "").trim().toLowerCase())
+}
+
+function channels() {
+  return section("channels")
+}
+
+/** 按用途取发件显示名：读报用「读报」、看板提醒用「通知平台」、其余用默认。 */
+export function nameFor(kind: string): string {
+  const c = channels()
+  return String(c[`from_name_${kind}`] ?? c.from_name ?? "NJUPT 控制台")
+}
+
+/** 给一个 QQ 号发私聊（OneBot v11 WS），默认取配置里的收件人。 */
+export async function sendQQ(text: string, uin?: number | string): Promise<Result> {
+  const c = channels()
+  const url = String(c.qq_url ?? "").trim()
+  if (!url) return [false, "QQ 通道未配置"]
+  const target = uin || c.qq_default_uin
+  if (!target) return [false, "没有收件 QQ 号"]
+  const echo = `console-${Date.now()}`
+
+  return new Promise<Result>((resolve) => {
+    let settled = false
+    const done = (res: Result) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try {
+        socket.close()
+      } catch {
+        // 已关闭
+      }
+      resolve(res)
+    }
+
+    const socket = new WebSocket(url)
+    const timer = setTimeout(() => done([false, "等待 OneBot 响应超时"]), TIMEOUT)
+
+    socket.addEventListener("open", () => {
+      socket.send(
+        JSON.stringify({
+          action: "send_private_msg",
+          params: { user_id: Number(target), message: text },
+          echo,
+        }),
+      )
+    })
+    socket.addEventListener("message", (event) => {
+      try {
+        const payload = JSON.parse(String(event.data)) as { echo?: string; status?: string; retcode?: number }
+        if (payload.echo === echo) {
+          const ok = payload.status === "ok" || payload.retcode === 0
+          done([ok, JSON.stringify(payload).slice(0, 300)])
+        }
+      } catch {
+        // 非 JSON 帧忽略
+      }
+    })
+    socket.addEventListener("error", () => done([false, `连接 ${url} 失败`]))
+    socket.addEventListener("close", () => done([false, "OneBot 连接已关闭"]))
+  })
+}
+
+export async function sendMail(subject: string, text: string, html = "", kind = "console"): Promise<Result> {
+  const c = channels()
+  const host = String(c.smtp_host ?? "")
+  const user = String(c.smtp_user ?? "")
+  const pass = String(c.smtp_password ?? "")
+  if (!host || !user || !pass) return [false, "邮件通道未配置"]
+
+  const from = String(c.smtp_to ?? user)
+  const port = Number(c.smtp_port ?? 587)
+  const secure = flag(c.smtp_ssl)
+
+  try {
+    const transport = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      requireTLS: !secure,
+      auth: { user, pass },
+      connectionTimeout: TIMEOUT,
+      greetingTimeout: TIMEOUT,
+      socketTimeout: TIMEOUT,
+    })
+    await transport.sendMail({
+      from: { name: nameFor(kind), address: user },
+      to: from,
+      subject,
+      text,
+      html: html || undefined,
+    })
+    return [true, `ok · From=${nameFor(kind)} <${user}>`]
+  } catch (err) {
+    return [false, `${err instanceof Error ? err.name : "Error"}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]
+  }
+}
+
+/** 按需发 QQ / 邮件，返回每通道结果；kind 决定邮件发件显示名。 */
+export async function notify(
+  subject: string,
+  text: string,
+  opts: { html?: string; qq?: boolean; mail?: boolean; uin?: number | string; kind?: string } = {},
+): Promise<Record<string, Result>> {
+  const out: Record<string, Result> = {}
+  if (opts.qq) out.qq = await sendQQ(text, opts.uin)
+  if (opts.mail) out.mail = await sendMail(subject, text, opts.html ?? "", opts.kind ?? "console")
+  return out
+}
