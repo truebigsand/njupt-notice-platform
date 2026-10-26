@@ -40,11 +40,9 @@ export default async function MonitorPage() {
   const [probes, beats, gapSummary, gapRows, alerts, newItems] = await Promise.all([
     db.monitor_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
     noticeDb.heartbeat.findMany({ orderBy: { id: "asc" } }),
-    noticeDb.gaps.aggregate({
-      where: { detected_at: { gte: new Date(Date.now() - 86_400_000) } },
-      _count: { _all: true },
-      _sum: { missing: true },
-    }),
+    noticeDb.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
+      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
+      WHERE detected_at > now() - interval '24 hours'`,
     noticeDb.gaps.findMany({ orderBy: { detected_at: "desc" }, take: 5 }),
     noticeDb.events.findMany({
       where: { level: { in: ["warn", "error"] } },
@@ -155,7 +153,7 @@ export default async function MonitorPage() {
           </Table>
 
           <p className="text-muted-foreground">
-            待办事项 {newItems} 条 · 近 24 小时采集缺口 {gapSummary?._count._all ?? 0} 处（缺 {gapSummary?._sum.missing ?? 0} 条）
+            待办事项 {newItems} 条 · 近 24 小时采集缺口 {Number(gapSummary?.[0]?.n ?? 0)} 处（缺 {Number(gapSummary?.[0]?.missing ?? 0)} 条）
           </p>
 
           <Table>

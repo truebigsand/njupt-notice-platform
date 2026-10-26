@@ -1,0 +1,151 @@
+import Link from "next/link"
+
+import { Badge } from "@/components/ui/badge"
+import { JobWatcher } from "@/components/job-watcher"
+import { noticeDb } from "@/lib/db"
+import { fmt, fmtMonthDay, secondsSince } from "@/lib/format"
+import { STATUSES, VISIBLE, jobOf } from "@/lib/notice"
+import { Prisma } from "@/generated/notice"
+
+export const instant = false
+
+type Item = {
+  id: bigint
+  title: string
+  detail: string
+  status: string
+  group_id: bigint
+  group_name: string
+  sender_name: string
+  due_at: Date | null
+  created_at: Date
+}
+
+function dueTone(due: Date | null): string {
+  if (!due) return "text-muted-foreground"
+  const left = due.getTime() - Date.now()
+  if (left < 0) return "text-destructive"
+  if (left < 72 * 3600_000) return "text-amber-600"
+  return "text-muted-foreground"
+}
+
+export default async function BoardListPage(props: {
+  searchParams: Promise<{ status?: string; group?: string; q?: string; sort?: string; job?: string }>
+}) {
+  const sp = await props.searchParams
+  const status = STATUSES.some((s) => s.key === sp.status) ? (sp.status as string) : "new"
+  const group = Number(sp.group ?? 0) || 0
+  const q = (sp.q ?? "").trim()
+  const sort = sp.sort ?? "due"
+
+  const where = [VISIBLE, Prisma.sql`i.status = ${status}`]
+  if (group) where.push(Prisma.sql`i.group_id = ${group}`)
+  if (q) {
+    const like = `%${q}%`
+    where.push(Prisma.sql`(i.title ILIKE ${like} OR i.detail ILIKE ${like} OR i.snapshot ILIKE ${like})`)
+  }
+  const order =
+    sort === "new" ? Prisma.sql`i.created_at DESC` : sort === "old" ? Prisma.sql`i.created_at ASC` : Prisma.sql`i.due_at ASC NULLS LAST, i.created_at DESC`
+
+  const [items, groups, counts, job] = await Promise.all([
+    noticeDb.$queryRaw<Item[]>`
+      SELECT i.id, i.title, i.detail, i.status, i.group_id, i.group_name, i.sender_name, i.due_at, i.created_at
+      FROM items i WHERE ${Prisma.join(where, " AND ")} ORDER BY ${order} LIMIT 500`,
+    noticeDb.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }], select: { id: true, name: true } }),
+    noticeDb.$queryRaw<Array<{ status: string; n: bigint }>>`
+      SELECT i.status, count(*) AS n FROM items i WHERE ${VISIBLE} GROUP BY i.status`,
+    jobOf(sp.job),
+  ])
+
+  const countMap = new Map(counts.map((row) => [row.status, Number(row.n)]))
+  const total = STATUSES.reduce((sum, s) => sum + (countMap.get(s.key) ?? 0), 0)
+  const link = (params: Record<string, string | number>) => {
+    const search = new URLSearchParams({ status, ...(group ? { group: String(group) } : {}), ...(q ? { q } : {}), sort })
+    for (const [k, v] of Object.entries(params)) search.set(k, String(v))
+    return `/?${search.toString()}`
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h1 className="text-xl font-semibold">
+          事项 <span className="text-sm font-normal text-muted-foreground">{items.length} 条 · 共 {total} 条</span>
+        </h1>
+      </div>
+
+      {job ? (
+        <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">
+          任务 #{job.id}（{job.kind}）：<JobWatcher id={job.id} />
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        {STATUSES.map((s) => (
+          <Link key={s.key} href={link({ status: s.key })}>
+            <Badge variant={s.key === status ? "default" : "outline"} className="px-3 py-1">
+              {s.label} {countMap.get(s.key) ?? 0}
+            </Badge>
+          </Link>
+        ))}
+      </div>
+
+      <form className="flex flex-wrap items-center gap-2" action="/">
+        <input type="hidden" name="status" value={status} />
+        <input
+          name="q"
+          defaultValue={q}
+          placeholder="搜索标题 / 说明 / 原文"
+          className="h-8 min-w-64 flex-1 rounded-lg border bg-background px-2.5 text-sm"
+        />
+        <select name="group" defaultValue={String(group)} className="h-8 rounded-lg border bg-background px-2 text-sm">
+          <option value="0">全部群</option>
+          {groups.map((g) => (
+            <option key={String(g.id)} value={String(g.id)}>
+              {g.name || String(g.id)}
+            </option>
+          ))}
+        </select>
+        <select name="sort" defaultValue={sort} className="h-8 rounded-lg border bg-background px-2 text-sm">
+          <option value="due">按截止时间</option>
+          <option value="new">最新入库</option>
+          <option value="old">最早入库</option>
+        </select>
+        <button type="submit" className="h-8 rounded-lg bg-primary px-3 text-sm text-primary-foreground">
+          筛选
+        </button>
+      </form>
+
+      <div className="space-y-3">
+        {items.length === 0 ? (
+          <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">这个筛选下没有事项。</p>
+        ) : (
+          items.map((item) => (
+            <article key={String(item.id)} className="space-y-1 rounded-lg border bg-card p-4">
+              <Link href={`/item/${item.id}`} className="text-[15px] font-medium text-primary hover:underline">
+                {item.title}
+              </Link>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge variant="secondary">{STATUSES.find((s) => s.key === item.status)?.label ?? item.status}</Badge>
+                {item.due_at ? (
+                  <span className={dueTone(item.due_at)}>截止 {fmt(item.due_at)}</span>
+                ) : (
+                  <span>无截止时间</span>
+                )}
+                <span>
+                  {item.group_name || String(item.group_id)}
+                  {item.sender_name ? ` · ${item.sender_name}` : ""}
+                </span>
+                <span>{fmtMonthDay(item.created_at)} 入库</span>
+              </div>
+              {item.detail ? <p className="text-sm text-foreground/80">{item.detail}</p> : null}
+            </article>
+          ))
+        )}
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        看板内容公开可读；改状态、维护动作需要登录。最近一次入库 {secondsSince(items[0]?.created_at) ?? "—"} 秒前。
+      </p>
+    </>
+  )
+}

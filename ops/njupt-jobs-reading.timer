@@ -1,0 +1,10 @@
+[Unit]
+Description=每 5 分钟跑一次读报判断
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=njupt-jobs-reading.service
+
+[Install]
+WantedBy=timers.target
