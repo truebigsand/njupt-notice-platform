@@ -7,6 +7,18 @@ import { saveLocal } from "@/lib/config"
 import { requireUser } from "@/lib/guard"
 import { runJob } from "@/lib/jobs"
 
+export type PreviewResult = {
+  ok: boolean
+  note?: string
+  title?: string
+  section?: string
+  words?: number
+  url?: string
+  subject?: string
+  published?: string
+  body?: string
+}
+
 export async function saveReading(formData: FormData) {
   await requireUser()
   const sendAt = String(formData.get("send_at") ?? "18:30").trim() || "18:30"
@@ -16,14 +28,24 @@ export async function saveReading(formData: FormData) {
   redirect(`/console/reading?msg=${encodeURIComponent(`已保存 ${out.changed.length} 项`)}`)
 }
 
-export async function previewReading() {
+/** 只挑不写：把正文一起返回，页面上直接看这篇长什么样。 */
+export async function previewReading(): Promise<PreviewResult> {
   await requireUser()
   const res = await runJob("reading", ["--preview"])
   const article = (res.article ?? null) as Record<string, unknown> | null
-  const text = article
-    ? `预览（未发送、未记录）：${article.title}｜${article.section}｜${article.words} 词｜${article.url}`
-    : `没有可用候选：${res.note ?? "可能都推过了，或抓取失败"}`
-  redirect(`/console/reading?msg=${encodeURIComponent(text)}`)
+  if (!article) {
+    return { ok: false, note: String(res.note ?? "没有可用候选，可能都推过了，或抓取失败") }
+  }
+  return {
+    ok: true,
+    title: String(article.title ?? ""),
+    section: String(article.section ?? ""),
+    words: Number(article.words ?? 0),
+    url: String(article.url ?? ""),
+    subject: String(article.subject ?? ""),
+    published: String(article.published_at ?? ""),
+    body: String(res.body ?? ""),
+  }
 }
 
 export async function sendReadingNow() {

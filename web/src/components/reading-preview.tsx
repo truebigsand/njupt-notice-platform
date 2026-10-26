@@ -1,0 +1,51 @@
+"use client"
+
+import { useState, useTransition } from "react"
+
+import { previewReading, type PreviewResult } from "@/app/console/reading/actions"
+import { Button } from "@/components/ui/button"
+
+export function ReadingPreview() {
+  const [result, setResult] = useState<PreviewResult | null>(null)
+  const [pending, startTransition] = useTransition()
+
+  const run = () => {
+    startTransition(async () => {
+      const res = await previewReading()
+      setResult(res)
+    })
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" onClick={run} disabled={pending}>
+          {pending ? "抓取中…" : "预览候选"}
+        </Button>
+        <span className="text-xs text-muted-foreground">只挑不写：不发送、不落库、不记事件</span>
+      </div>
+
+      {result && !result.ok ? <p className="text-sm text-destructive">{result.note}</p> : null}
+
+      {result?.ok ? (
+        <div className="space-y-2 rounded-lg border bg-muted/30 p-4">
+          <div className="space-y-1">
+            <a className="font-medium text-primary hover:underline" href={result.url} target="_blank" rel="noreferrer">
+              {result.title}
+            </a>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>{result.section}</span>
+              <span className="tabular-nums">{result.words} 词</span>
+              {result.published ? <span>发布于 {result.published}</span> : null}
+              <span>邮件主题：{result.subject}</span>
+            </div>
+          </div>
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background p-3 font-sans text-sm leading-relaxed">
+            {result.body || "（这篇没有取到正文）"}
+          </pre>
+          <p className="text-xs text-muted-foreground">正文为抓取结果的前 2400 字，邮件里是全文。</p>
+        </div>
+      ) : null}
+    </div>
+  )
+}

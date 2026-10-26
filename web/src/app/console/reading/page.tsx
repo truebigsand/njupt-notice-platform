@@ -5,11 +5,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { ReadingPreview } from "@/components/reading-preview"
 import { editable } from "@/lib/config"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
 
-import { previewReading, saveReading, sendReadingNow, sendReadingUrl } from "./actions"
+import { saveReading, sendReadingNow, sendReadingUrl } from "./actions"
 
 export const instant = false
 
@@ -60,17 +61,16 @@ export default async function ReadingPage(props: { searchParams: Promise<{ msg?:
       <Card>
         <CardHeader>
           <CardTitle>立即测试</CardTitle>
-          <CardDescription>预览只挑不写；立即发送会真实发出邮件并记一条推送记录。</CardDescription>
+          <CardDescription>预览只挑不写，正文直接显示在下面；立即发送会真实发出邮件并记一条推送记录。</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <form action={previewReading}>
-              <Button type="submit" variant="outline">预览候选</Button>
-            </form>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
             <form action={sendReadingNow}>
               <Button type="submit">立即发送一篇</Button>
             </form>
+            <span className="text-xs text-muted-foreground">会真实发出邮件，并记一条推送记录</span>
           </div>
+          <ReadingPreview />
           <form action={sendReadingUrl} className="flex flex-wrap items-end gap-2">
             <div className="min-w-64 flex-1 space-y-1.5">
               <Label htmlFor="url">按链接发送</Label>

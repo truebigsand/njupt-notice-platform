@@ -10,6 +10,7 @@ import { JobWatcher } from "@/components/job-watcher"
 import { noticeDb } from "@/lib/db"
 import { fmt } from "@/lib/format"
 import { STATUSES, jobOf } from "@/lib/notice"
+import { statusButtonTone, statusTone } from "@/lib/status"
 
 import { reanalyze, setStatus } from "../../actions"
 
@@ -70,7 +71,7 @@ export default async function ItemPage(props: {
             <form key={s.key} action={setStatus}>
               <input type="hidden" name="item_id" value={itemId} />
               <input type="hidden" name="status" value={s.key} />
-              <Button type="submit" variant="outline" size="sm">
+              <Button type="submit" variant="outline" size="sm" className={statusButtonTone(s.key)}>
                 标为{s.label}
               </Button>
             </form>
@@ -89,7 +90,7 @@ export default async function ItemPage(props: {
             <dd>{item.topic || "—"}</dd>
             <dt className="text-muted-foreground">状态</dt>
             <dd>
-              <Badge variant="secondary">{STATUSES.find((s) => s.key === item.status)?.label ?? item.status}</Badge>
+              <Badge variant="outline" className={statusTone(item.status)}>{STATUSES.find((s) => s.key === item.status)?.label ?? item.status}</Badge>
             </dd>
             <dt className="text-muted-foreground">截止时间</dt>
             <dd>{fmt(item.due_at)}</dd>

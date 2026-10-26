@@ -3,10 +3,11 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { STATUSES, VISIBLE, jobOf } from "@/lib/notice"
+import { statusTone } from "@/lib/status"
 import { JobWatcher } from "@/components/job-watcher"
 import { noticeDb } from "@/lib/db"
 import { fmt, fmtMonthDay, secondsSince } from "@/lib/format"
-import { STATUSES, VISIBLE, jobOf } from "@/lib/notice"
 import { Prisma } from "@/generated/notice"
 
 export const instant = false
@@ -139,7 +140,7 @@ export default async function BoardListPage(props: {
                 {item.title}
               </Link>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary">{STATUSES.find((s) => s.key === item.status)?.label ?? item.status}</Badge>
+                <Badge variant="outline" className={statusTone(item.status)}>{STATUSES.find((s) => s.key === item.status)?.label ?? item.status}</Badge>
                 {item.due_at ? (
                   <span className={dueTone(item.due_at)}>截止 {fmt(item.due_at)}</span>
                 ) : (

@@ -434,7 +434,7 @@ def _main() -> None:
             if args.preview:
                 art = await preview(conn)
                 return {"ok": bool(art), "article": _brief(art),
-                        "body": (art or {}).get("body", "")[:1200]}
+                        "body": (art or {}).get("body", "")[:2400]}
             if args.url:
                 ok, note, art = await send_url(conn, args.url)
                 return {"ok": ok, "note": note, "article": _brief(art)}
