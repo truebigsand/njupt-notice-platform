@@ -31,7 +31,7 @@ export default async function ReadingPage(props: { searchParams: Promise<{ msg?:
       <Card>
         <CardHeader>
           <CardTitle>推送设置</CardTitle>
-          <CardDescription>每天到点自动抓取一篇并发出；失败每 10 分钟重试，当天没发出会在 23:59 告警。</CardDescription>
+          <CardDescription>每天到点自动抓取一篇并发出；失败每 10 分钟重试，当天到 23:55 仍未发出会发一封告警邮件。</CardDescription>
         </CardHeader>
         <CardContent>
           <form action={saveReading} className="space-y-4">
@@ -112,7 +112,7 @@ export default async function ReadingPage(props: { searchParams: Promise<{ msg?:
                           {row.readings.title || row.readings.url}
                         </a>
                       ) : (
-                        <span className="text-muted-foreground">{row.note || "—"}</span>
+                        <span className="block max-w-80 truncate text-muted-foreground" title={row.note}>{row.note || "—"}</span>
                       )}
                     </TableCell>
                   </TableRow>

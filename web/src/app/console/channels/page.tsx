@@ -67,13 +67,25 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
               {SMTP_FIELDS.map((field) => (
                 <div key={field.key} className="space-y-1.5">
                   <Label htmlFor={field.key}>{field.label}</Label>
-                  <Input
-                    id={field.key}
-                    name={field.key}
-                    type={field.type === "password" ? "password" : "text"}
-                    defaultValue={value(field.key)}
-                    placeholder={isSecret(field.key) && isSet(field.key) ? "已设置，留空＝不改" : ""}
-                  />
+                  {field.key === "smtp_ssl" ? (
+                    <select
+                      id={field.key}
+                      name={field.key}
+                      defaultValue={value(field.key) || "false"}
+                      className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                    >
+                      <option value="false">STARTTLS（587）</option>
+                      <option value="true">SSL（465）</option>
+                    </select>
+                  ) : (
+                    <Input
+                      id={field.key}
+                      name={field.key}
+                      type={field.type === "password" ? "password" : "text"}
+                      defaultValue={value(field.key)}
+                      placeholder={isSecret(field.key) && isSet(field.key) ? "已设置，留空＝不改" : ""}
+                    />
+                  )}
                   {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
                 </div>
               ))}
@@ -147,9 +159,9 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>时间</TableHead>
-                  <TableHead>通道</TableHead>
-                  <TableHead>结果</TableHead>
+                  <TableHead className="w-40">时间</TableHead>
+                  <TableHead className="w-20">通道</TableHead>
+                  <TableHead className="w-20">结果</TableHead>
                   <TableHead>说明</TableHead>
                 </TableRow>
               </TableHeader>
@@ -161,7 +173,7 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
                     <TableCell>
                       <Badge variant={row.ok ? "secondary" : "destructive"}>{row.ok ? "成功" : "失败"}</Badge>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{row.note}</TableCell>
+                    <TableCell className="max-w-0 truncate text-muted-foreground" title={row.note}>{row.note}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

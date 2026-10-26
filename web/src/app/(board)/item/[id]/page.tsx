@@ -82,7 +82,7 @@ export default async function ItemPage(props: {
 
       <Card>
         <CardContent className="pt-4">
-          <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+          <dl className="grid grid-cols-[5.5rem_1fr] gap-x-4 gap-y-2 text-sm">
             <dt className="text-muted-foreground">标题</dt>
             <dd>{item.title}</dd>
             <dt className="text-muted-foreground">主题词</dt>
@@ -194,8 +194,10 @@ export default async function ItemPage(props: {
                   <TableCell className="whitespace-nowrap">{fmt(row.sent_at)}</TableCell>
                   <TableCell>{row.channel}</TableCell>
                   <TableCell>{row.kind}</TableCell>
-                  <TableCell className={row.ok ? "text-emerald-600" : "text-destructive"}>
-                    {row.ok ? "成功" : row.note || "失败"}
+                  <TableCell>
+                    <Badge variant={row.ok ? "secondary" : "destructive"} title={row.note}>
+                      {row.ok ? "成功" : "失败"}
+                    </Badge>
                   </TableCell>
                 </TableRow>
               ))}

@@ -35,7 +35,7 @@ export function fmtClock(value: Date | null | undefined): string {
 
 export function fmtMonthDay(value: Date | null | undefined): string {
   if (!value) return "—"
-  return monthDay.format(value)
+  return monthDay.format(value).replace(/\//g, "-")
 }
 
 export function ago(seconds: number | null | undefined): string {

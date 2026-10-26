@@ -85,15 +85,29 @@ export default async function MonitorPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          <div className="flex flex-wrap items-center gap-3">
-            {bad.length === 0 && !stale ? (
-              <Badge className="bg-emerald-600 text-white">全部正常</Badge>
-            ) : (
-              <Badge variant="destructive">有异常</Badge>
-            )}
-            <span>
-              共 {probes.length} 项 · 最近上报 {fmt(checkedAt)}（{ago(probeAge)}）
-            </span>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-3">
+              {stale ? (
+                <Badge variant="destructive">探活端失联</Badge>
+              ) : bad.length > 0 ? (
+                <Badge variant="destructive">{bad.length} 项异常</Badge>
+              ) : (
+                <Badge className="bg-emerald-600 text-white">全部正常</Badge>
+              )}
+              <span>
+                共 {probes.length} 项 · 最近上报 {fmt(checkedAt)}（{ago(probeAge)}）
+              </span>
+            </div>
+            {stale ? (
+              <p className="text-destructive">
+                超过 {STALE_MIN} 分钟没有新的探活数据，上面是 {fmt(checkedAt)} 的旧结果，不代表此刻状态。
+                在 core 上查 systemctl status njupt-watchdog.timer、journalctl -u njupt-watchdog -n 30。
+              </p>
+            ) : bad.length > 0 ? (
+              <p className="text-destructive">
+                当前失败：{bad.map((row) => `${row.name}（${row.note || "无说明"}）`).join("、")}
+              </p>
+            ) : null}
           </div>
 
           <Table>
@@ -115,7 +129,7 @@ export default async function MonitorPage() {
                   </TableCell>
                   <TableCell className="text-muted-foreground">{row.note}</TableCell>
                   <TableCell className="whitespace-nowrap">{fmt(row.checked_at)}</TableCell>
-                  <TableCell className="whitespace-nowrap">{row.since ? fmt(row.since) : "—"}</TableCell>
+                  <TableCell className="whitespace-nowrap">{row.ok || !row.since ? "—" : fmt(row.since)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

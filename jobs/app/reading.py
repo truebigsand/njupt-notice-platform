@@ -352,7 +352,7 @@ def _alerted_today(conn) -> bool:
 
 
 async def tick() -> dict:
-    """跑一轮调度判断：到点且今天没发过就发；失败每 10 分钟重试；23:59 仍未成功则告警。
+    """跑一轮调度判断：到点且今天没发过就发；失败每 10 分钟重试；23:55 仍未成功则告警。
 
     每轮单独取连接：数据库重启或连接被断，下一轮自然恢复，不会卡死在半死状态。
     返回本轮做了什么，供 timer 模式打印到 journal。
@@ -366,7 +366,8 @@ async def tick() -> dict:
         conn = db.connect()
         now = datetime.now(TZ)
         if (now.hour, now.minute) >= (hh, mm) and not _sent_today(conn):
-            if now.hour == 23 and now.minute >= 59:
+            if now.hour == 23 and now.minute >= 55:
+                # 定时器每 5 分钟一轮，23:59 那一次不存在，所以用 23:55 兜底
                 if not _alerted_today(conn):
                     last = _last_attempt(conn)
                     res = await channels.notify(

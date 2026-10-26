@@ -1,6 +1,8 @@
 import Link from "next/link"
 
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { JobWatcher } from "@/components/job-watcher"
 import { noticeDb } from "@/lib/db"
 import { fmt, fmtMonthDay, secondsSince } from "@/lib/format"
@@ -79,25 +81,28 @@ export default async function BoardListPage(props: {
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {STATUSES.map((s) => (
-          <Link key={s.key} href={link({ status: s.key })}>
-            <Badge variant={s.key === status ? "default" : "outline"} className="px-3 py-1">
-              {s.label} {countMap.get(s.key) ?? 0}
-            </Badge>
-          </Link>
+          <Button
+            key={s.key}
+            render={<Link href={link({ status: s.key })} />}
+            variant={s.key === status ? "default" : "outline"}
+            size="sm"
+            className="tabular-nums"
+          >
+            {s.label} {countMap.get(s.key) ?? 0}
+          </Button>
         ))}
       </div>
 
       <form className="flex flex-wrap items-center gap-2" action="/">
         <input type="hidden" name="status" value={status} />
-        <input
-          name="q"
-          defaultValue={q}
-          placeholder="搜索标题 / 说明 / 原文"
-          className="h-8 min-w-64 flex-1 rounded-lg border bg-background px-2.5 text-sm"
-        />
-        <select name="group" defaultValue={String(group)} className="h-8 rounded-lg border bg-background px-2 text-sm">
+        <Input name="q" defaultValue={q} placeholder="搜索标题 / 说明 / 原文" className="h-8 min-w-56 flex-1" />
+        <select
+          name="group"
+          defaultValue={String(group)}
+          className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
           <option value="0">全部群</option>
           {groups.map((g) => (
             <option key={String(g.id)} value={String(g.id)}>
@@ -105,14 +110,23 @@ export default async function BoardListPage(props: {
             </option>
           ))}
         </select>
-        <select name="sort" defaultValue={sort} className="h-8 rounded-lg border bg-background px-2 text-sm">
+        <select
+          name="sort"
+          defaultValue={sort}
+          className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
           <option value="due">按截止时间</option>
           <option value="new">最新入库</option>
           <option value="old">最早入库</option>
         </select>
-        <button type="submit" className="h-8 rounded-lg bg-primary px-3 text-sm text-primary-foreground">
+        <Button type="submit" size="sm" className="h-8">
           筛选
-        </button>
+        </Button>
+        {q || group || status !== "new" ? (
+          <Button render={<Link href="/" />} variant="ghost" size="sm" className="h-8">
+            清空
+          </Button>
+        ) : null}
       </form>
 
       <div className="space-y-3">
