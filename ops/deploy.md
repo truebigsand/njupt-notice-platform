@@ -68,3 +68,13 @@ PGPASSWORD=...
 
 - 笔记本采集端：`.env` 里 `CONSOLE_URL` 改成 `https://notice.example.com`
 - core 探活：`watchdog.json` 里 `控制台`、`控制台公网` 两个目标的 URL 改成新地址
+
+## 已知阻塞（2026-10-26 实测）
+
+两台事需要先定，否则 `njupt-web` 起不来：
+
+1. **standalone 产物在 pnpm 下不完整**：`node_modules` 是指向 `.pnpm` 的符号链接，且互相成环，打包后 `@swc/helpers` 等包缺失，服务以 `MODULE_NOT_FOUND` 退出。三条出路：
+   - 在 infra 装 pnpm（或 `corepack enable`），用仓库里的 `pnpm-lock.yaml` 在服务器上 `pnpm install --prod`，再 `next start`
+   - 本地用 npm 装一遍依赖、重新构建，上传扁平 `node_modules`（约 150–250 MB）
+   - 或者改用 `npm ci` 复现（需要提交 `package-lock.json`）
+2. **jobs 的 venv 建不出来**：infra 的 `python3 -m venv` 报 `ensurepip is not available`（缺 `python3.14-venv` 包）。当前先把 `JOBS_PYTHON` 指向现成的 `/opt/njupt-console/.venv/bin/python`，它的 httpx / psycopg / websockets 都在；代价是旧控制台目录不能删。
