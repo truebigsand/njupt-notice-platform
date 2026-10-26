@@ -1,0 +1,29 @@
+# NJUPT
+
+事项看板与控制台。一个 Next.js 应用同时提供两个站点：看板在 `/`，控制台在 `/console`。
+
+## 目录
+
+- `web/`：Next.js 应用，包含页面、接口、认证与数据访问
+- `jobs/`：后台脚本（读报、监测），由 systemd timer 触发
+- `collector/`：本机采集端，把 QQ 群消息写入数据库
+- `ops/`：部署脚本与旧站 unit 存档（`ops/legacy/`）
+
+迁移期旧站点代码仍在 `notice/`、`console/`、`login/` 三个目录，不纳入本仓库。
+
+## 开发
+
+```bash
+cd web
+pnpm install
+cp .env.example .env    # 填入两个数据库地址与 Auth.js 的三个变量
+pnpm db:generate
+pnpm dev
+```
+
+## 约定
+
+- 数据库表结构以 `web/prisma/console.prisma` 与 `web/prisma/notice.prisma` 为准；改表用 `pnpm exec prisma migrate dev --schema <该文件>`，不手改线上库
+- 两个库各自一个 Prisma client，生成到 `web/src/generated/{console,notice}`，不入库
+- 登录只有 Authentik 一条路径（Auth.js，JWT 会话 30 天）；控制台全部页面需要登录，看板的读页面公开、写操作需要登录
+- 机器接口 `/api/notify`、`/api/monitor` 用内部令牌，不经过 Auth.js

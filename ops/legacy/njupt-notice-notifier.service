@@ -1,0 +1,20 @@
+# /etc/systemd/system/njupt-notice-notifier.service
+[Unit]
+Description=njupt-notice notifier
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/njupt-notice/app
+ExecStart=/opt/njupt-notice/app/.venv/bin/python -m app.notify
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/njupt-notice-notifier.service.d/zz-njupt-config.conf
+[Service]
+EnvironmentFile=/opt/njupt/config/notice.env
+Environment=NJUPT_CONFIG_DIR=/opt/njupt/config/notice

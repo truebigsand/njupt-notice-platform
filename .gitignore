@@ -1,0 +1,21 @@
+node_modules/
+.next/
+dist/
+build/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+logs/
+*.log
+.DS_Store
+# 迁移期：旧站点保留在本地，不纳入新仓库
+notice/
+console/
+login/
+# 生成物
+src/generated/
+.next/
+*.tsbuildinfo
