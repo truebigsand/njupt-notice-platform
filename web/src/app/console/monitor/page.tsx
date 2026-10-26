@@ -60,14 +60,14 @@ export default async function MonitorPage() {
     db
       .$queryRaw<Array<{ size: bigint; tables: bigint; conns: bigint; version: string }>>`
         SELECT pg_database_size(current_database()) AS size,
-               (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public') AS tables,
+               (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS tables,
                (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) AS conns,
                current_setting('server_version') AS version`
       .catch(() => []),
     noticeDb
       .$queryRaw<Array<{ size: bigint; tables: bigint; conns: bigint }>>`
         SELECT pg_database_size(current_database()) AS size,
-               (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public') AS tables,
+               (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS tables,
                (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) AS conns`
       .catch(() => []),
     Promise.all([
