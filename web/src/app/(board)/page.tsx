@@ -130,16 +130,16 @@ export default async function BoardListPage(props: {
         ) : null}
       </form>
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         {items.length === 0 ? (
           <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">这个筛选下没有事项。</p>
         ) : (
           items.map((item) => (
-            <article key={String(item.id)} className="space-y-2.5 rounded-lg border bg-card px-5 py-4">
-              <Link href={`/item/${item.id}`} className="block text-[15px] leading-relaxed font-medium text-primary hover:underline">
+            <article key={String(item.id)} className="space-y-2 rounded-lg border bg-card px-4 py-3.5">
+              <Link href={`/item/${item.id}`} className="block text-base leading-snug font-medium text-primary hover:underline">
                 {item.title}
               </Link>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs leading-relaxed text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] leading-normal text-muted-foreground">
                 <Badge variant="outline" className={statusTone(item.status)}>{STATUSES.find((s) => s.key === item.status)?.label ?? item.status}</Badge>
                 {item.due_at ? (
                   <span className={dueTone(item.due_at)}>截止 {fmt(item.due_at)}</span>
@@ -152,7 +152,7 @@ export default async function BoardListPage(props: {
                 </span>
                 <span>{fmtMonthDay(item.created_at)} 入库</span>
               </div>
-              {item.detail ? <p className="text-sm leading-relaxed text-foreground/80">{item.detail}</p> : null}
+              {item.detail ? <p className="text-[15px] leading-normal text-foreground/85">{item.detail}</p> : null}
             </article>
           ))
         )}
