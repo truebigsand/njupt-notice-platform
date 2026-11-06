@@ -1,0 +1,109 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: njupt-web
+  namespace: njupt
+  labels:
+    app.kubernetes.io/name: njupt-web
+    app.kubernetes.io/part-of: njupt
+spec:
+  replicas: 1
+  # 配置是可写文件、进程内缓存，只允许一个写者，因此不做滚动并存
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: njupt-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: njupt-web
+        app.kubernetes.io/part-of: njupt
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: node-b
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: web
+          image: njupt-web:REPLACE
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8100
+          envFrom:
+            - secretRef:
+                name: njupt-env
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: NJUPT_CONFIG_DIR
+              value: /config/console
+            - name: JOBS_PYTHON
+              value: python3
+            - name: JOBS_DIR
+              value: /app/jobs
+            - name: DB_BACKUP_DIR
+              value: /backup
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: backup
+              mountPath: /backup
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8100
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8100
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: njupt-config
+        - name: backup
+          hostPath:
+            path: /var/backups/pg
+            type: Directory
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: njupt-web
+  namespace: njupt
+  labels:
+    app.kubernetes.io/part-of: njupt
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: njupt-web
+  ports:
+    - name: http
+      port: 8100
+      targetPort: 8100

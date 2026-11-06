@@ -1,0 +1,128 @@
+# 读报与监测：每 5 分钟一次，等价于原来的两个 systemd timer
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: njupt-reading
+  namespace: njupt
+  labels:
+    app.kubernetes.io/part-of: njupt
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Asia/Shanghai
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: njupt
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            kubernetes.io/hostname: node-b
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+          containers:
+            - name: reading
+              image: njupt-web:REPLACE
+              imagePullPolicy: IfNotPresent
+              command: ["python3", "-m", "app.reading", "--once"]
+              workingDir: /app/jobs
+              envFrom:
+                - secretRef:
+                    name: njupt-env
+              env:
+                - name: NJUPT_CONFIG_DIR
+                  value: /config/console
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+          volumes:
+            - name: config
+              persistentVolumeClaim:
+                claimName: njupt-config
+                readOnly: true
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: njupt-monitor
+  namespace: njupt
+  labels:
+    app.kubernetes.io/part-of: njupt
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: Asia/Shanghai
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: njupt
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          nodeSelector:
+            kubernetes.io/hostname: node-b
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+          containers:
+            - name: monitor
+              image: njupt-web:REPLACE
+              imagePullPolicy: IfNotPresent
+              command: ["python3", "-m", "app.monitor", "--once"]
+              workingDir: /app/jobs
+              envFrom:
+                - secretRef:
+                    name: njupt-env
+              env:
+                - name: NJUPT_CONFIG_DIR
+                  value: /config/console
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+          volumes:
+            - name: config
+              persistentVolumeClaim:
+                claimName: njupt-config
+                readOnly: true

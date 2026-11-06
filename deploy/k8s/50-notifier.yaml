@@ -1,0 +1,62 @@
+# 通知循环：心跳、到期提醒、小时合并、每日摘要、过期处理
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: njupt-notifier
+  namespace: njupt
+  labels:
+    app.kubernetes.io/name: njupt-notifier
+    app.kubernetes.io/part-of: njupt
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: njupt-notifier
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: njupt-notifier
+        app.kubernetes.io/part-of: njupt
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: node-b
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: notifier
+          image: njupt-web:REPLACE
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-m", "app.notify"]
+          workingDir: /app/notifier
+          envFrom:
+            - secretRef:
+                name: njupt-env
+          env:
+            - name: NJUPT_CONFIG_DIR
+              value: /config/notice
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: njupt-config
+            readOnly: true

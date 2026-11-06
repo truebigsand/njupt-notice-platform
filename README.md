@@ -5,11 +5,12 @@
 ## 目录
 
 - `web/`：Next.js 应用，包含页面、接口、认证与数据访问
-- `jobs/`：后台脚本（读报、监测），由 systemd timer 触发
-- `collector/`：本机采集端，把 QQ 群消息写入数据库
-- `ops/`：部署脚本与旧站 unit 存档（`ops/legacy/`）
+- `jobs/`：后台脚本（读报、监测），由 k3s 的定时任务触发
+- `notifier/`：通知循环（到期提醒、每日摘要、过期处理）
+- `docker/`：镜像构建
+- `deploy/`：k8s 清单与发布脚本，见 `deploy/README.md`
 
-迁移期旧站点代码仍在 `notice/`、`console/`、`login/` 三个目录，不纳入本仓库。
+采集端在本机运行，代码在 `notice/`，不纳入本仓库。
 
 ## 开发
 
@@ -28,4 +29,4 @@ npm run dev
 - 两个库各自一个 Prisma client，生成到 `web/src/generated/{console,notice}`，不入库
 - 登录只有 Authentik 一条路径（Auth.js，JWT 会话 30 天）；控制台全部页面需要登录，看板的读页面公开、写操作需要登录
 - 机器接口 `/api/notify`、`/api/monitor` 用内部令牌，不经过 Auth.js
-- 读报的抓取与解析只在 `jobs/app/reading.py` 里实现一份：网页上的预览、立即发送按 `JOBS_PYTHON` 调这个模块，与定时器共用同一套逻辑
+- 读报的抓取与解析只在 `jobs/app/reading.py` 里实现一份：网页上的预览、立即发送按 `JOBS_PYTHON` 调这个模块，与定时任务共用同一套逻辑

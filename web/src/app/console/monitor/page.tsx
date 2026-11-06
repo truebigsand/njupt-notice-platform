@@ -12,27 +12,6 @@ export const instant = false
 
 const STALE_MIN = 15
 
-function newestUnder(dir: string, depth = 3): { name: string; at: Date } | null {
-  try {
-    let best: { name: string; at: Date } | null = null
-    const walk = (current: string, level: number) => {
-      for (const entry of readdirSync(current, { withFileTypes: true })) {
-        const full = path.join(current, entry.name)
-        if (entry.isDirectory()) {
-          if (level < depth) walk(full, level + 1)
-          continue
-        }
-        const at = statSync(full).mtime
-        if (!best || at > best.at) best = { name: entry.name, at }
-      }
-    }
-    walk(dir, 0)
-    return best
-  } catch {
-    return null
-  }
-}
-
 function newestMatching(dir: string, pattern: RegExp): { name: string; at: Date } | null {
   try {
     const matched = readdirSync(dir).filter((name) => pattern.test(name) && !name.endsWith(".sha256"))
@@ -84,19 +63,15 @@ export default async function MonitorPage() {
   const stale = probeAge === null || probeAge > STALE_MIN * 60
   const bad = probes.filter((row) => !row.ok)
 
-  // 只看 njupt 自己的两套备份：逻辑/配置归档在老目录，物理 base 与 WAL 归档在另一块盘
-  const logicalDir = process.env.DB_BACKUP_DIR || "/opt/njupt/backup"
-  const physicalDir = process.env.DB_PHYSICAL_DIR || "/var/lib/k3s-data/pg-ops/encrypted/njupt-v2"
-  const wal = newestUnder(path.join(physicalDir, "archive"), 1)
-  const base = newestUnder(path.join(physicalDir, "base"), 4)
-  const config = newestMatching(logicalDir, /^config-.*\.tar\.gz$/)
-  const dump = newestMatching(logicalDir, /^pg-njupt.*\.dump$/)
+  // 全库导出由宿主主库的每日任务产生，配置自备份由控制台保存时滚动生成
+  const logicalDir = process.env.DB_BACKUP_DIR || "/backup"
+  const configDir = process.env.NJUPT_CONFIG_DIR || "/config/console"
+  const dump = newestMatching(logicalDir, /^all-.*\.sql\.gz$/)
+  const config = newestMatching(path.join(configDir, "backup"), /^config\.local\.toml\./)
 
   const copies = [
-    { name: "WAL 归档", at: wal?.at ?? null, warn: 24, unit: "小时", hint: "物理增量，加密落盘" },
-    { name: "基础备份", at: base?.at ?? null, warn: 72, unit: "小时", hint: "物理全量" },
-    { name: "配置归档", at: config?.at ?? null, warn: 720, unit: "小时", hint: "站点配置打包" },
-    { name: "逻辑导出", at: dump?.at ?? null, warn: 720, unit: "小时", hint: "pg_dump，尚未启用" },
+    { name: "全库导出", at: dump?.at ?? null, warn: 36, hint: "pg_dumpall，保留 7 天，另存一台" },
+    { name: "配置自备份", at: config?.at ?? null, warn: 720, hint: "保存通知通道配置时滚动保留 5 份" },
   ]
 
   const dbRows = [
@@ -209,7 +184,7 @@ export default async function MonitorPage() {
       <Card>
         <CardHeader>
           <CardTitle>备份副本</CardTitle>
-          <CardDescription>只列本项目的两套副本：物理备份（基础 + WAL）与配置归档。</CardDescription>
+          <CardDescription>只看本项目：宿主主库的每日全量导出，与控制台自己的配置自备份。</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>

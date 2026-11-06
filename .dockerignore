@@ -1,0 +1,15 @@
+.git
+.gitignore
+node_modules
+.next
+logs
+*.log
+notice
+ops
+web/node_modules
+web/.next
+web/config
+web/.env
+web/.env.local
+web/src/generated
+deploy/k8s

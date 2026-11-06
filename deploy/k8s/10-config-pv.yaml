@@ -1,0 +1,39 @@
+# 站点配置（config.toml + config.local.toml 及其自备份）在 node-b 本地盘上，
+# 单写者、随节点走，因此用静态 local PV 而不是 local-path 动态卷。
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: njupt-config
+  labels:
+    app.kubernetes.io/part-of: njupt
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  local:
+    path: /var/lib/njupt/config
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - node-b
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: njupt-config
+  namespace: njupt
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ""
+  volumeName: njupt-config
+  resources:
+    requests:
+      storage: 1Gi
