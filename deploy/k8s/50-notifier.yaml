@@ -39,26 +39,10 @@ spec:
                 name: njupt-env
           env:
             - name: NJUPT_CONFIG_DIR
-              value: /config/notice
-            # 通知循环连通知库，覆盖 njupt-env 里的控制台库连接参数
-            - name: PGDATABASE
-              valueFrom:
-                secretKeyRef:
-                  name: njupt-notice-pg
-                  key: PGDATABASE
-            - name: PGUSER
-              valueFrom:
-                secretKeyRef:
-                  name: njupt-notice-pg
-                  key: PGUSER
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: njupt-notice-pg
-                  key: PGPASSWORD
+              value: /config
           volumeMounts:
             - name: config
-              mountPath: /config/notice
+              mountPath: /config
               readOnly: true
           resources:
             requests:
@@ -74,4 +58,4 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: njupt-notice-config
+            name: njupt-config

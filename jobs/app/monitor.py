@@ -7,9 +7,6 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-import psycopg
-from psycopg.rows import dict_row
-
 from . import channels, db
 
 STALE_MIN = 15          # 超过这么久没有上报，认为探活端失联
@@ -49,69 +46,6 @@ def snapshot() -> dict:
     age = int((datetime.now(timezone.utc) - at).total_seconds()) if at else None
     return {"rows": rows, "bad": [r for r in rows if not r["ok"]], "at": at,
             "age": age, "stale": age is None or age > STALE_MIN * 60}
-
-
-def notice_status() -> dict | None:
-    """通知平台（njupt_notice 库）的运行状态：心跳、采集缺口、最近告警。
-
-    用只读角色取数；没配置或连不上时返回带 error 的结果，页面照常显示其它部分。
-    """
-    if not os.environ.get("NOTICE_PGHOST"):
-        return None
-    try:
-        conn = psycopg.connect(
-            host=os.environ["NOTICE_PGHOST"],
-            port=int(os.environ.get("NOTICE_PGPORT", "5432")),
-            dbname=os.environ.get("NOTICE_PGDATABASE", "njupt_notice"),
-            user=os.environ.get("NOTICE_PGUSER", ""),
-            password=os.environ.get("NOTICE_PGPASSWORD", ""),
-            autocommit=True, connect_timeout=8,
-            options="-c timezone=Asia/Shanghai", row_factory=dict_row,
-        )
-    except Exception as e:
-        return {"error": f"{type(e).__name__}: {e}"}
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT id, source, last_seen_at, disconnected_since, connected "
-                        "FROM heartbeat ORDER BY id")
-            beats = cur.fetchall()
-            cur.execute("""SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
-                           WHERE detected_at > now() - interval '24 hours'""")
-            gaps = cur.fetchone()
-            cur.execute("""SELECT group_id, missing, detected_at, note FROM gaps
-                           ORDER BY detected_at DESC LIMIT 5""")
-            gap_rows = cur.fetchall()
-            cur.execute("SELECT ts, level, message FROM events WHERE level IN ('warn', 'error') "
-                        "ORDER BY ts DESC LIMIT 3")
-            alerts = cur.fetchall()
-            cur.execute("SELECT count(*) AS n FROM items WHERE status = 'new'")
-            new_items = cur.fetchone()["n"]
-    except Exception as e:
-        return {"error": f"{type(e).__name__}: {e}"}
-    finally:
-        conn.close()
-
-    now = datetime.now(timezone.utc)
-    for b in beats:
-        age = int((now - b["last_seen_at"]).total_seconds()) if b["last_seen_at"] else None
-        b["age"] = age
-        if b["id"] == 1:                       # 采集端：还要看 QQ 连接
-            if age is None or age > 600:
-                b["state"], b["ok"] = "心跳停止", False
-                b["detail"] = "没有心跳记录" if age is None else f"最近心跳距今 {age // 60} 分钟"
-            elif b["disconnected_since"]:
-                down = int((now - b["disconnected_since"]).total_seconds() // 60)
-                b["state"], b["ok"] = "QQ 未连接", False
-                b["detail"] = f"已断开 {down} 分钟，期间群消息不会采集"
-            else:
-                b["state"], b["ok"] = "正常", True
-                b["detail"] = "已连上 QQ"
-        else:
-            b["ok"] = (age or 0) <= 360
-            b["state"] = "正常" if b["ok"] else "停滞"
-            b["detail"] = "无心跳记录" if age is None else f"距今 {age // 60} 分钟"
-    return {"beats": beats, "gaps": gaps, "gap_rows": gap_rows,
-            "alerts": alerts, "new_items": new_items}
 
 
 def backup_status() -> dict:

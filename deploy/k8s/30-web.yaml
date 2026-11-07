@@ -50,7 +50,7 @@ spec:
             - name: NODE_ENV
               value: production
             - name: NJUPT_CONFIG_DIR
-              value: /config/console
+              value: /config
             - name: JOBS_PYTHON
               value: python3
             - name: JOBS_DIR
@@ -59,7 +59,7 @@ spec:
               value: /backup
           volumeMounts:
             - name: config
-              mountPath: /config/console
+              mountPath: /config
               readOnly: true
             - name: backup
               mountPath: /backup
@@ -92,7 +92,7 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: njupt-console-config
+            name: njupt-config
         - name: backup
           hostPath:
             path: /var/backups/pg

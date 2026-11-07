@@ -42,9 +42,9 @@ deploy/deploy.sh
 
 ## 配置
 
-- `config.toml`：默认值，由 ConfigMap `njupt-console-config` / `njupt-notice-config` 提供。
+- `config.toml`：默认值，由 ConfigMap `njupt-config` 提供（`deploy/configmaps.sh` 把 console/notice 三份文件合并成一份）。
 - `settings` 表：控制台可改的 `channels.*` 与 `reading.*`，保存后本进程立即生效、其余副本 5 秒内同步。
-- 其余凭据走 Secret `njupt-env`（见 `env.example`）。
+- 其余凭据走 Secret `njupt-env`（见 `env.example`）。数据库登录角色统一为 `njupt_app`，采集端用 `njupt`。
 
 ## 库跟随
 

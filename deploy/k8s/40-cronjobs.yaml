@@ -41,10 +41,10 @@ spec:
                     name: njupt-env
               env:
                 - name: NJUPT_CONFIG_DIR
-                  value: /config/console
+                  value: /config
               volumeMounts:
                 - name: config
-                  mountPath: /config/console
+                  mountPath: /config
                   readOnly: true
               resources:
                 requests:
@@ -60,7 +60,7 @@ spec:
           volumes:
             - name: config
               configMap:
-                name: njupt-console-config
+                name: njupt-config
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -104,10 +104,10 @@ spec:
                     name: njupt-env
               env:
                 - name: NJUPT_CONFIG_DIR
-                  value: /config/console
+                  value: /config
               volumeMounts:
                 - name: config
-                  mountPath: /config/console
+                  mountPath: /config
                   readOnly: true
               resources:
                 requests:
@@ -123,4 +123,4 @@ spec:
           volumes:
             - name: config
               configMap:
-                name: njupt-console-config
+                name: njupt-config
