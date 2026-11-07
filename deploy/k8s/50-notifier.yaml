@@ -75,4 +75,3 @@ spec:
         - name: config
           configMap:
             name: njupt-notice-config
-            readOnly: true

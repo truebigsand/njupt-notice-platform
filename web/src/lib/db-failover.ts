@@ -85,18 +85,30 @@ function extendedOf(target: Target): PrismaClient {
   return (extended[target] ??= clientOf(target).$extends(failover) as unknown as PrismaClient)
 }
 
+const globalForDb = globalThis as unknown as {
+  njuptDb?: PrismaClient
+  njuptDbTimer?: ReturnType<typeof setInterval>
+}
+
 export function buildDb(): PrismaClient {
-  if (!urls.standby) return new PrismaClient()
+  if (globalForDb.njuptDb) return globalForDb.njuptDb
+
+  if (!urls.standby) {
+    globalForDb.njuptDb = new PrismaClient()
+    return globalForDb.njuptDb
+  }
 
   console.log(`[db] active=${active}`)
   void refresh()
-  setInterval(() => void refresh(), PROBE_INTERVAL_MS).unref()
+  globalForDb.njuptDbTimer ??= setInterval(() => void refresh(), PROBE_INTERVAL_MS)
+  globalForDb.njuptDbTimer.unref()
 
-  return new Proxy({} as PrismaClient, {
+  globalForDb.njuptDb = new Proxy({} as PrismaClient, {
     get(_target, prop) {
       const client = extendedOf(active)
       const value = Reflect.get(client, prop, client)
       return typeof value === "function" ? value.bind(client) : value
     },
   })
+  return globalForDb.njuptDb
 }
