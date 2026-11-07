@@ -4,12 +4,12 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
 import { requireUser } from "@/lib/guard"
-import { noticeDb } from "@/lib/db"
+import { db } from "@/lib/db"
 import { submitJob } from "@/lib/notice"
 
 export async function expireOverdue() {
   await requireUser()
-  const n = await noticeDb.$executeRaw`
+  const n = await db.$executeRaw`
     UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()`
   revalidatePath("/console/notice")
   revalidatePath("/")

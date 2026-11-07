@@ -5,7 +5,7 @@ import path from "node:path"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { db, noticeDb } from "@/lib/db"
+import { db } from "@/lib/db"
 import { ago, fmt, secondsSince } from "@/lib/format"
 
 export const instant = false
@@ -34,7 +34,7 @@ function humanSize(bytes: number): string {
 export default async function MonitorPage() {
   await connection()
 
-  const [probes, consoleStat, noticeStat, counts] = await Promise.all([
+  const [probes, dbStat, counts] = await Promise.all([
     db.monitor_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
     db
       .$queryRaw<Array<{ size: bigint; tables: bigint; conns: bigint; version: string }>>`
@@ -43,15 +43,9 @@ export default async function MonitorPage() {
                (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) AS conns,
                current_setting('server_version') AS version`
       .catch(() => []),
-    noticeDb
-      .$queryRaw<Array<{ size: bigint; tables: bigint; conns: bigint }>>`
-        SELECT pg_database_size(current_database()) AS size,
-               (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS tables,
-               (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) AS conns`
-      .catch(() => []),
     Promise.all([
-      noticeDb.items.count().catch(() => null),
-      noticeDb.groups.count().catch(() => null),
+      db.items.count().catch(() => null),
+      db.groups.count().catch(() => null),
       db.events.count().catch(() => null),
     ]),
   ])
@@ -75,8 +69,17 @@ export default async function MonitorPage() {
   ]
 
   const dbRows = [
-    { name: "njupt_console", stat: consoleStat[0], extra: eventCount !== null ? `${eventCount} 条事件` : "" },
-    { name: "njupt_notice", stat: noticeStat[0], extra: itemCount !== null ? `${itemCount} 条事项 · ${groupCount} 个群` : "" },
+    {
+      name: "njupt",
+      stat: dbStat[0],
+      extra: [
+        itemCount !== null ? `${itemCount} 条事项` : "",
+        groupCount !== null ? `${groupCount} 个群` : "",
+        eventCount !== null ? `${eventCount} 条事件` : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    },
   ]
 
   return (
@@ -149,7 +152,7 @@ export default async function MonitorPage() {
         <CardHeader>
           <CardTitle>数据库</CardTitle>
           <CardDescription>
-            两个库都在同一实例上，大小按当前库统计；连接数是此刻连在这个库上的会话数。
+            单库 `njupt`；大小按当前库统计，连接数是此刻连在这个库上的会话数。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -176,7 +179,7 @@ export default async function MonitorPage() {
             </TableBody>
           </Table>
           <p className="mt-2 text-xs text-muted-foreground">
-            PostgreSQL {consoleStat[0]?.version ?? "—"}
+            PostgreSQL {dbStat[0]?.version ?? "—"}
           </p>
         </CardContent>
       </Card>

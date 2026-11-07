@@ -203,7 +203,7 @@ async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60)
     """发告警邮件；同一 key 在冷却期内不重复发。"""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT 1 FROM events WHERE source = %s AND ts > now() - make_interval(mins => %s) LIMIT 1",
+            "SELECT 1 FROM notice_events WHERE source = %s AND ts > now() - make_interval(mins => %s) LIMIT 1",
             (f"alert:{key}", cooldown_min),
         )
         if cur.fetchone():
@@ -211,7 +211,7 @@ async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60)
     ok, note = await asyncio.to_thread(send_mail, f"[通知平台] {subject}", body)
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO events (level, source, message) VALUES (%s,%s,%s)",
+            "INSERT INTO notice_events (level, source, message) VALUES (%s,%s,%s)",
             ("warn" if ok else "error", f"alert:{key}", f"{subject} / {note}"[:2000]),
         )
     print(f"[alert] {subject} → {'已发邮件' if ok else '邮件失败 ' + note}", flush=True)

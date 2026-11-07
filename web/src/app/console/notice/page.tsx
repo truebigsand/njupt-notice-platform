@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { JobWatcher } from "@/components/job-watcher"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { noticeDb } from "@/lib/db"
+import { db } from "@/lib/db"
 import { ago, fmt, secondsSince } from "@/lib/format"
 import { jobOf } from "@/lib/notice"
 
@@ -21,27 +21,27 @@ export default async function NoticeBoardPage(props: {
   const { msg, job: jobParam } = await props.searchParams
 
   const [beats, gapSummary, gapRows, alerts, newItems, overdue, month, days, job] = await Promise.all([
-    noticeDb.heartbeat.findMany({ orderBy: { id: "asc" } }),
-    noticeDb.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
+    db.heartbeat.findMany({ orderBy: { id: "asc" } }),
+    db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
       SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
       WHERE detected_at > now() - interval '24 hours'`,
-    noticeDb.gaps.findMany({ orderBy: { detected_at: "desc" }, take: 5 }),
-    noticeDb.events.findMany({
+    db.gaps.findMany({ orderBy: { detected_at: "desc" }, take: 5 }),
+    db.notice_events.findMany({
       where: { level: { in: ["warn", "error"] } },
       orderBy: { ts: "desc" },
       take: 3,
     }),
-    noticeDb.items.count({ where: { status: "new" } }),
-    noticeDb.$queryRaw<Array<{ n: bigint }>>`
+    db.items.count({ where: { status: "new" } }),
+    db.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(*) AS n FROM items
       WHERE NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = items.group_id AND NOT g.enabled)
         AND status = 'new' AND due_at < now()`,
-    noticeDb.$queryRaw<Array<Record<string, unknown>>>`
+    db.$queryRaw<Array<Record<string, unknown>>>`
       SELECT coalesce(sum(cost_yuan), 0) AS cost, count(*) AS calls,
              coalesce(sum(prompt_tokens), 0) AS pin, coalesce(sum(output_tokens), 0) AS pout,
              coalesce(sum(messages_in), 0) AS msgs, coalesce(sum(items_found), 0) AS found
       FROM llm_usage WHERE ts >= date_trunc('month', now())`,
-    noticeDb.$queryRaw<Array<Record<string, unknown>>>`
+    db.$queryRaw<Array<Record<string, unknown>>>`
       SELECT to_char(date_trunc('day', ts)::date, 'YYYY-MM-DD') AS d, count(*) AS calls,
              sum(prompt_tokens) AS pin, sum(output_tokens) AS pout, sum(cost_yuan) AS cost
       FROM llm_usage GROUP BY 1 ORDER BY 1 DESC LIMIT 14`,

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
 import { requireUser } from "@/lib/guard"
-import { noticeDb } from "@/lib/db"
+import { db } from "@/lib/db"
 import { submitJob } from "@/lib/notice"
 
 export async function setStatus(formData: FormData) {
@@ -12,7 +12,7 @@ export async function setStatus(formData: FormData) {
   const id = Number(formData.get("item_id"))
   const status = String(formData.get("status"))
   if (!Number.isFinite(id) || !status) redirect("/")
-  await noticeDb.items.update({ where: { id: BigInt(id) }, data: { status, updated_at: new Date() } })
+  await db.items.update({ where: { id: BigInt(id) }, data: { status, updated_at: new Date() } })
   revalidatePath(`/item/${id}`)
   revalidatePath("/")
   redirect(`/item/${id}`)
@@ -30,7 +30,7 @@ export async function addGroup(formData: FormData) {
   const gid = Number(formData.get("gid"))
   const note = String(formData.get("note") ?? "")
   if (!Number.isFinite(gid) || gid <= 0) redirect("/groups")
-  await noticeDb.$executeRaw`
+  await db.$executeRaw`
     INSERT INTO groups (id, note) VALUES (${gid}, ${note})
     ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note, enabled = true`
   const jid = await submitJob("group", String(gid))
@@ -47,7 +47,7 @@ export async function syncGroup(formData: FormData) {
 export async function toggleGroup(formData: FormData) {
   await requireUser()
   const gid = Number(formData.get("gid"))
-  const rows = await noticeDb.$queryRaw<Array<{ enabled: boolean }>>`
+  const rows = await db.$queryRaw<Array<{ enabled: boolean }>>`
     UPDATE groups SET enabled = NOT enabled WHERE id = ${gid} RETURNING enabled`
   const on = rows[0]?.enabled
   await submitJob("whitelist")

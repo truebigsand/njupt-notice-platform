@@ -4,7 +4,7 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { db, noticeDb } from "@/lib/db"
+import { db } from "@/lib/db"
 import { ago, fmt, fmtClock, secondsSince } from "@/lib/format"
 
 export const instant = false
@@ -29,11 +29,11 @@ export default async function ConsoleOverviewPage() {
 
   const [probes, beats, gaps, newItems, pushes, tests, events] = await Promise.all([
     db.monitor_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
-    noticeDb.heartbeat.findMany({ orderBy: { id: "asc" } }),
-    noticeDb.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
+    db.heartbeat.findMany({ orderBy: { id: "asc" } }),
+    db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
       SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
       WHERE detected_at > now() - interval '24 hours'`,
-    noticeDb.items.count({ where: { status: "new" } }).catch(() => null),
+    db.items.count({ where: { status: "new" } }).catch(() => null),
     db.reading_pushes.findMany({ orderBy: { sent_at: "desc" }, take: 5, include: { readings: true } }),
     db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 1 }),
     db.events.findMany({ orderBy: { ts: "desc" }, take: 5 }),

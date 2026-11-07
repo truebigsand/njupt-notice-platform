@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { auth } from "@/auth"
 import { JobWatcher } from "@/components/job-watcher"
-import { noticeDb } from "@/lib/db"
+import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
 import { jobOf } from "@/lib/notice"
 
@@ -18,8 +18,8 @@ export default async function GroupsPage(props: {
 }) {
   const { msg, job: jobParam } = await props.searchParams
   const [groups, counts, job, session] = await Promise.all([
-    noticeDb.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }] }),
-    noticeDb.$queryRaw<Array<{ group_id: bigint; n: bigint }>>`
+    db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }] }),
+    db.$queryRaw<Array<{ group_id: bigint; n: bigint }>>`
       SELECT group_id, count(*) AS n FROM items GROUP BY group_id`,
     jobOf(jobParam),
     auth(),

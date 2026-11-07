@@ -10,8 +10,7 @@ RUN npm ci
 
 FROM deps AS build
 COPY web/ ./
-RUN npx prisma generate --schema prisma/console/schema.prisma \
- && npx prisma generate --schema prisma/notice/schema.prisma \
+RUN npx prisma generate \
  && npm run build
 
 FROM node:24-bookworm-slim AS runtime

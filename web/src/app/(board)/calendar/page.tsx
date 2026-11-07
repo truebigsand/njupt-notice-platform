@@ -1,7 +1,7 @@
 import Link from "next/link"
 
 import { Badge } from "@/components/ui/badge"
-import { noticeDb } from "@/lib/db"
+import { db } from "@/lib/db"
 import { fmtClock } from "@/lib/format"
 import { VISIBLE } from "@/lib/notice"
 
@@ -16,7 +16,7 @@ function dayKey(date: Date): string {
 }
 
 export default async function CalendarPage() {
-  const rows = await noticeDb.$queryRaw<Row[]>`
+  const rows = await db.$queryRaw<Row[]>`
     SELECT i.id, i.title, i.due_at, i.group_name, i.status FROM items i
     WHERE ${VISIBLE} AND i.due_at IS NOT NULL AND i.status IN ('new', 'expired')
     ORDER BY i.due_at`

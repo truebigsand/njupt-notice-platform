@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { auth } from "@/auth"
 import { JobWatcher } from "@/components/job-watcher"
-import { noticeDb } from "@/lib/db"
+import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
 import { STATUSES, jobOf } from "@/lib/notice"
 import { statusButtonTone, statusTone } from "@/lib/status"
@@ -26,10 +26,10 @@ export default async function ItemPage(props: {
   if (!Number.isFinite(itemId)) notFound()
 
   const [item, sources, files, pushes, job, session] = await Promise.all([
-    noticeDb.items.findUnique({ where: { id: BigInt(itemId) } }),
-    noticeDb.item_sources.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { message_time: "asc" } }),
-    noticeDb.item_files.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { id: "asc" } }),
-    noticeDb.pushes.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { sent_at: "desc" } }),
+    db.items.findUnique({ where: { id: BigInt(itemId) } }),
+    db.item_sources.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { message_time: "asc" } }),
+    db.item_files.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { id: "asc" } }),
+    db.pushes.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { sent_at: "desc" } }),
     jobOf(jobParam),
     auth(),
   ])
