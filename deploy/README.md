@@ -10,7 +10,7 @@
 | `docker/worker.Dockerfile` | 后台镜像：Python（读报/监测/通知循环/任务 worker） |
 | `deploy/k8s/` | 命名空间、web、worker、两个定时任务、通知循环 |
 | `deploy/configmaps.sh` | 把宿主上的配置文件合并成一个 config.toml 生成 ConfigMap |
-| `deploy/seed-settings.py` | 把旧的 `config.local.toml` 写进 `settings` 表 |
+| `deploy/seed-settings.py` | 把旧的 `config.local.toml` 写进 `app_settings` 表 |
 | `deploy/build.sh` | 在 node-b 构建两个镜像并导入 k3s 的 containerd |
 | `deploy/apply.sh` | 在 node-b 替换镜像标签并下发清单 |
 | `deploy/deploy.sh` | 本机一条龙：同步源码 → 构建 → 推到两台 → 下发 |
@@ -44,7 +44,7 @@ deploy/deploy.sh
 ## 配置
 
 - `config.toml`：默认值，由 ConfigMap `njupt-config` 提供（`deploy/configmaps.sh` 把 console/notice 三份文件合并成一份）。
-- `settings` 表：控制台可改的 `channels.*` 与 `reading.*`，保存后本进程立即生效、其余副本 5 秒内同步。
+- `app_settings` 表：控制台可改的 `channels.*` 与 `reading.*`，保存后本进程立即生效、其余副本 5 秒内同步。
 - 其余凭据走 Secret `njupt-env`（见 `env.example`）。数据库登录角色统一为 `njupt_app`，采集端用 `njupt`。
 
 ## 库跟随
@@ -53,7 +53,7 @@ web 侧的 `lib/db-failover.ts` 每 10 秒探测两台库的 `pg_is_in_recovery(
 
 ## 任务队列
 
-web 只负责投递：`jobs` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，通知循环会判失败。
+web 只负责投递：`job_queue` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，通知循环会判失败。
 
 ## 定时任务
 
@@ -71,4 +71,4 @@ kubectl -n njupt delete -f deploy/k8s/
 git checkout <上一个 commit> -- deploy/k8s/ && kubectl apply -f deploy/k8s/
 ```
 
-数据与配置不动：`settings` 表、ConfigMap 留在集群里不影响旧版本代码。
+数据与配置不动：`app_settings` 表、ConfigMap 留在集群里不影响旧版本代码。

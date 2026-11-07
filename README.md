@@ -28,6 +28,6 @@ npm run dev
 - schema 里声明了 `binaryTargets = ["native", "debian-openssl-3.0.x"]`：在 Windows 上开发、在 Debian 上运行，少了这一行线上会报找不到查询引擎
 - 登录只有 Authentik 一条路径（Auth.js，JWT 会话 30 天）；控制台全部页面需要登录，看板的读页面公开、写操作需要登录
 - 机器接口 `/api/notify`、`/api/monitor` 用内部令牌，不经过 Auth.js
-- 读报的抓取与解析只在 `jobs/app/reading.py` 里实现一份：网页的预览、立即发送都只往 `jobs` 表里投一条 `target=worker` 的任务，由 `jobs/app/worker.py` 领取执行，页面轮询 `/job/{id}` 取结果
+- 读报的抓取与解析只在 `jobs/app/reading.py` 里实现一份：网页的预览、立即发送都只往 `job_queue` 表里投一条 `target=worker` 的任务，由 `jobs/app/worker.py` 领取执行，页面轮询 `/job/{id}` 取结果
 - 看板的群同步、跟进这类任务投给 `target=collector`，由笔记本上的采集端执行
 - 数据库角色：应用用 `njupt_app`，采集端用 `njupt`
