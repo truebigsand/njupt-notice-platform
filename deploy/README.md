@@ -6,11 +6,12 @@
 
 | 路径 | 内容 |
 |---|---|
-| `docker/web.Dockerfile` | 单镜像：Next standalone + Python（读报/监测/通知循环共用） |
-| `deploy/k8s/` | 命名空间、web、两个定时任务、通知循环 |
-| `deploy/configmaps.sh` | 从宿主上的配置文件生成 ConfigMap（配置内容不进 git） |
+| `docker/web.Dockerfile` | 站点镜像：Node + Next standalone |
+| `docker/worker.Dockerfile` | 后台镜像：Python（读报/监测/通知循环/任务 worker） |
+| `deploy/k8s/` | 命名空间、web、worker、两个定时任务、通知循环 |
+| `deploy/configmaps.sh` | 把宿主上的配置文件合并成一个 config.toml 生成 ConfigMap |
 | `deploy/seed-settings.py` | 把旧的 `config.local.toml` 写进 `settings` 表 |
-| `deploy/build.sh` | 在 node-b 构建镜像并导入 k3s 的 containerd |
+| `deploy/build.sh` | 在 node-b 构建两个镜像并导入 k3s 的 containerd |
 | `deploy/apply.sh` | 在 node-b 替换镜像标签并下发清单 |
 | `deploy/deploy.sh` | 本机一条龙：同步源码 → 构建 → 推到两台 → 下发 |
 
@@ -36,7 +37,7 @@ kubectl -n njupt create secret generic njupt-env --from-env-file=/opt/njupt/conf
 deploy/deploy.sh
 ```
 
-脚本做的事：`git rev-parse --short HEAD` 作镜像标签；同步 `web/`、`jobs/`、`notifier/`、`docker/`、`deploy/` 到 node-b；构建 `njupt-web:<tag>`；把镜像推到 node-a 与 node-b 的 containerd；按标签渲染清单并 apply。两个副本分别落在两台节点，任一台缺镜像都会部署失败。
+脚本做的事：`git rev-parse --short HEAD` 作镜像标签；同步 `web/`、`jobs/`、`notifier/`、`docker/`、`deploy/` 到 node-b；构建 `njupt-web:<tag>` 与 `njupt-worker:<tag>`；把两个镜像推到 node-a 与 node-b 的 containerd；按标签渲染清单并 apply。任一台缺任一镜像都会部署失败。
 
 镜像标签与提交一一对应，回滚就是把某个旧标签重新 apply。
 
@@ -49,6 +50,10 @@ deploy/deploy.sh
 ## 库跟随
 
 web 侧的 `lib/db-failover.ts` 每 10 秒探测两台库的 `pg_is_in_recovery()`：可写优先，没有可写就退到可读的副库。主库故障时看板仍可渲染；在 node-a 执行 `pg_ctlcluster 18 main promote` 后写入自动恢复，不需要重启 Pod 或改 k8s 资源。
+
+## 任务队列
+
+web 只负责投递：`jobs` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，通知循环会判失败。
 
 ## 定时任务
 
