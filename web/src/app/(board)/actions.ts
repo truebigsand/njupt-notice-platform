@@ -31,7 +31,7 @@ export async function addGroup(formData: FormData) {
   const note = String(formData.get("note") ?? "")
   if (!Number.isFinite(gid) || gid <= 0) redirect("/groups")
   await db.$executeRaw`
-    INSERT INTO groups (id, note) VALUES (${gid}, ${note})
+    INSERT INTO notice_groups (id, note) VALUES (${gid}, ${note})
     ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note, enabled = true`
   const jid = await submitJob("group", String(gid))
   redirect(`/groups?job=${jid}`)
@@ -48,7 +48,7 @@ export async function toggleGroup(formData: FormData) {
   await requireUser()
   const gid = Number(formData.get("gid"))
   const rows = await db.$queryRaw<Array<{ enabled: boolean }>>`
-    UPDATE groups SET enabled = NOT enabled WHERE id = ${gid} RETURNING enabled`
+    UPDATE notice_groups SET enabled = NOT enabled WHERE id = ${gid} RETURNING enabled`
   const on = rows[0]?.enabled
   await submitJob("whitelist")
   revalidatePath("/groups")

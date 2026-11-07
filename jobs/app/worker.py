@@ -1,4 +1,4 @@
-"""任务 worker：领取 jobs 表里 target=worker 的排队任务并执行。
+"""任务 worker：领取 job_queue 表里 target=worker 的排队任务并执行。
 
 读报的预览、立即发送、按链接发送都走这里；结果按脚本最后一行 JSON 的约定写回同一行。
 单副本串行执行，避免同时抓取与重复发送。
@@ -19,9 +19,9 @@ def _claim():
     """原子领取一条排队任务；没有就返回 None。"""
     with db.connect() as conn, conn.cursor() as cur:
         cur.execute(
-            """UPDATE jobs SET state = 'running'
+            """UPDATE job_queue SET state = 'running'
                WHERE id = (
-                 SELECT id FROM jobs WHERE state = 'queued' AND target = 'worker'
+                 SELECT id FROM job_queue WHERE state = 'queued' AND target = 'worker'
                  ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
                )
                RETURNING id, kind, arg"""
@@ -32,7 +32,7 @@ def _claim():
 def _finish(jid: int, state: str, result: dict) -> None:
     with db.connect() as conn, conn.cursor() as cur:
         cur.execute(
-            "UPDATE jobs SET state = %s, result = %s, finished_at = now() WHERE id = %s",
+            "UPDATE job_queue SET state = %s, result = %s, finished_at = now() WHERE id = %s",
             (state, json.dumps(result, ensure_ascii=False), jid),
         )
 

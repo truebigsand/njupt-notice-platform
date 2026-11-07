@@ -68,7 +68,7 @@ def backup_status() -> dict:
 
 def _alerted_recently() -> bool:
     with db.connect() as conn, conn.cursor() as cur:
-        cur.execute("""SELECT 1 FROM events
+        cur.execute("""SELECT 1 FROM system_events
                        WHERE source = 'monitor' AND ts > now() - make_interval(mins => %s)
                        LIMIT 1""", (ALERT_EVERY_MIN,))
         return cur.fetchone() is not None

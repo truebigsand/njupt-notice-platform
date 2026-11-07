@@ -66,7 +66,7 @@ def _line(it) -> str:
 def _mark(conn, item_id, channel, kind, ok, note=""):
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO pushes (item_id, channel, kind, ok, note) VALUES (%s,%s,%s,%s,%s)",
+            "INSERT INTO notice_pushes (item_id, channel, kind, ok, note) VALUES (%s,%s,%s,%s,%s)",
             (item_id, channel, kind, ok, note[:500]),
         )
 
@@ -75,15 +75,15 @@ async def hourly(conn) -> None:
     """新事项按小时合并成一条私聊推送。"""
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT * FROM items i
+            """SELECT * FROM notice_items i
                WHERE i.status = 'new' AND i.created_at > now() - interval '7 days'
-                 AND NOT EXISTS (SELECT 1 FROM pushes p WHERE p.item_id = i.id AND p.kind = 'new' AND p.ok)
+                 AND NOT EXISTS (SELECT 1 FROM notice_pushes p WHERE p.item_id = i.id AND p.kind = 'new' AND p.ok)
                ORDER BY i.due_at NULLS LAST, i.id LIMIT 20"""
         )
         rows = cur.fetchall()
         if not rows:
             return
-        cur.execute("SELECT 1 FROM pushes WHERE kind = 'new' AND sent_at > now() - interval '55 minutes' LIMIT 1")
+        cur.execute("SELECT 1 FROM notice_pushes WHERE kind = 'new' AND sent_at > now() - interval '55 minutes' LIMIT 1")
         if cur.fetchone():
             return
     text = f"📌 通知平台 · {len(rows)} 条新事项\n\n" + "\n\n".join(_line(r) for r in rows)
@@ -103,7 +103,7 @@ async def due_reminders(conn) -> None:
     mail_offsets = CFG["notify"]["mail_due_offsets_hours"]
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT * FROM items WHERE status = 'new' AND due_at IS NOT NULL
+            """SELECT * FROM notice_items WHERE status = 'new' AND due_at IS NOT NULL
                AND due_at BETWEEN now() AND now() + interval '80 hours' ORDER BY due_at"""
         )
         rows = cur.fetchall()
@@ -120,7 +120,7 @@ async def due_reminders(conn) -> None:
         with conn.cursor() as cur:
             # 发失败过的可以重试，但同一档 30 分钟内不反复试
             cur.execute(
-                """SELECT 1 FROM pushes WHERE item_id = %s AND kind = %s
+                """SELECT 1 FROM notice_pushes WHERE item_id = %s AND kind = %s
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
                 (it["id"], kind),
             )
@@ -146,19 +146,19 @@ async def digest(conn) -> None:
     if (now.hour, now.minute) < (hh, mm):
         return
     with conn.cursor() as cur:
-        cur.execute("SELECT 1 FROM pushes WHERE kind = 'digest' AND sent_at::date = %s LIMIT 1", (today,))
+        cur.execute("SELECT 1 FROM notice_pushes WHERE kind = 'digest' AND sent_at::date = %s LIMIT 1", (today,))
         if cur.fetchone():
             return
         cur.execute(
-            """SELECT * FROM items WHERE status = 'new' AND created_at::date = %s
+            """SELECT * FROM notice_items WHERE status = 'new' AND created_at::date = %s
                ORDER BY due_at NULLS LAST, id""",
             (today,),
         )
         items = cur.fetchall()
-        cur.execute("SELECT * FROM digest_notes WHERE day = %s ORDER BY ts", (today,))
+        cur.execute("SELECT * FROM notice_digest_notes WHERE day = %s ORDER BY ts", (today,))
         notes = cur.fetchall()
         cur.execute(
-            "SELECT group_id, sum(missing) AS n FROM gaps WHERE detected_at::date = %s GROUP BY group_id ORDER BY 1",
+            "SELECT group_id, sum(missing) AS n FROM collector_gaps WHERE detected_at::date = %s GROUP BY group_id ORDER BY 1",
             (today,),
         )
         gap_rows = cur.fetchall()
@@ -180,7 +180,7 @@ async def digest(conn) -> None:
     ok, note = await push_qq("\n".join(parts))
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO pushes (item_id, channel, kind, ok, note) VALUES (NULL,'qq','digest',%s,%s)",
+            "INSERT INTO notice_pushes (item_id, channel, kind, ok, note) VALUES (NULL,'qq','digest',%s,%s)",
             (ok, note if not ok else ""),
         )
     print(f"[digest] {len(items)} 事项 / {len(notes)} 动态 → {'成功' if ok else '失败: ' + note}", flush=True)
@@ -188,22 +188,22 @@ async def digest(conn) -> None:
 
 async def expire(conn) -> None:
     with conn.cursor() as cur:
-        cur.execute("UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()")
+        cur.execute("UPDATE notice_items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()")
         if cur.rowcount:
             print(f"[expire] {cur.rowcount} 条已过期", flush=True)
         # 采集端或 worker 没接住的任务，超时判失败，免得页面一直等
         cur.execute(
-            """UPDATE jobs SET state = 'failed', result = '没有被执行（执行方可能不在线）', finished_at = now()
+            """UPDATE job_queue SET state = 'failed', result = '没有被执行（执行方可能不在线）', finished_at = now()
                WHERE state IN ('queued', 'running') AND created_at < now() - interval '10 minutes'"""
         )
-        cur.execute("DELETE FROM jobs WHERE created_at < now() - interval '30 days'")
+        cur.execute("DELETE FROM job_queue WHERE created_at < now() - interval '30 days'")
 
 
 async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60) -> None:
     """发告警邮件；同一 key 在冷却期内不重复发。"""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT 1 FROM notice_events WHERE source = %s AND ts > now() - make_interval(mins => %s) LIMIT 1",
+            "SELECT 1 FROM system_events WHERE source = %s AND ts > now() - make_interval(mins => %s) LIMIT 1",
             (f"alert:{key}", cooldown_min),
         )
         if cur.fetchone():
@@ -211,7 +211,7 @@ async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60)
     ok, note = await asyncio.to_thread(send_mail, f"[通知平台] {subject}", body)
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO notice_events (level, source, message) VALUES (%s,%s,%s)",
+            "INSERT INTO system_events (level, source, message) VALUES (%s,%s,%s)",
             ("warn" if ok else "error", f"alert:{key}", f"{subject} / {note}"[:2000]),
         )
     print(f"[alert] {subject} → {'已发邮件' if ok else '邮件失败 ' + note}", flush=True)
@@ -220,7 +220,7 @@ async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60)
 async def check_collector(conn) -> None:
     """采集端心跳停止或长时间连不上 QQ 时告警。"""
     with conn.cursor() as cur:
-        cur.execute("SELECT * FROM heartbeat WHERE id = 1")
+        cur.execute("SELECT * FROM collector_heartbeats WHERE id = 1")
         beat = cur.fetchone()
     if not beat:
         return

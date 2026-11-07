@@ -25,12 +25,12 @@ def connect() -> psycopg.Connection:
 def beat(conn, hid: int, source: str, bot_uin=None, connected: bool = False, note: str = "") -> None:
     with conn.cursor() as cur:
         cur.execute(
-            """INSERT INTO heartbeat (id, source, last_seen_at, bot_uin, connected, note, disconnected_since)
+            """INSERT INTO collector_heartbeats (id, source, last_seen_at, bot_uin, connected, note, disconnected_since)
                VALUES (%s,%s,now(),%s,%s,%s,CASE WHEN %s THEN NULL ELSE now() END)
                ON CONFLICT (id) DO UPDATE
                  SET source = EXCLUDED.source, last_seen_at = now(), bot_uin = EXCLUDED.bot_uin,
                      connected = EXCLUDED.connected, note = EXCLUDED.note,
                      disconnected_since = CASE WHEN EXCLUDED.connected THEN NULL
-                                               ELSE COALESCE(heartbeat.disconnected_since, now()) END""",
+                                               ELSE COALESCE(collector_heartbeats.disconnected_since, now()) END""",
             (hid, source, bot_uin, connected, note, connected),
         )

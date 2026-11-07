@@ -53,10 +53,10 @@ export default async function BoardListPage(props: {
   const [items, groups, counts, job] = await Promise.all([
     db.$queryRaw<Item[]>`
       SELECT i.id, i.title, i.detail, i.status, i.group_id, i.group_name, i.sender_name, i.due_at, i.created_at
-      FROM items i WHERE ${Prisma.join(where, " AND ")} ORDER BY ${order} LIMIT 500`,
+      FROM notice_items i WHERE ${Prisma.join(where, " AND ")} ORDER BY ${order} LIMIT 500`,
     db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }], select: { id: true, name: true } }),
     db.$queryRaw<Array<{ status: string; n: bigint }>>`
-      SELECT i.status, count(*) AS n FROM items i WHERE ${VISIBLE} GROUP BY i.status`,
+      SELECT i.status, count(*) AS n FROM notice_items i WHERE ${VISIBLE} GROUP BY i.status`,
     jobOf(sp.job),
   ])
 

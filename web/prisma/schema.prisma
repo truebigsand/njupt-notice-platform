@@ -1,6 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
-  output   = "../src/generated/prisma"
+  provider      = "prisma-client-js"
+  output        = "../src/generated/prisma"
   binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
@@ -17,7 +17,7 @@ model Setting {
   value     String
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  @@map("settings")
+  @@map("app_settings")
 }
 
 model channel_tests {
@@ -26,6 +26,8 @@ model channel_tests {
   channel String
   ok      Boolean  @default(true)
   note    String   @default("")
+
+  @@map("monitor_channel_tests")
 }
 
 model events {
@@ -34,6 +36,8 @@ model events {
   level   String   @default("info")
   source  String   @default("")
   message String   @default("")
+
+  @@map("system_events")
 }
 
 model monitor_status {
@@ -53,7 +57,8 @@ model reading_pushes {
   note       String    @default("")
   readings   readings? @relation(fields: [reading_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@index([kind, sent_at(sort: Desc)], map: "reading_pushes_kind_idx")
+  @@index([kind, sent_at(sort: Desc)], map: "reading_sends_kind_idx")
+  @@map("reading_sends")
 }
 
 model readings {
@@ -67,6 +72,8 @@ model readings {
   image_url      String           @default("")
   first_seen_at  DateTime         @default(now()) @db.Timestamptz(6)
   reading_pushes reading_pushes[]
+
+  @@map("reading_articles")
 }
 
 // ---------- 通知 ----------
@@ -81,17 +88,7 @@ model digest_notes {
   message_id BigInt?
 
   @@index([day])
-}
-
-/// 采集端与通知循环的告警日志；控制台自己的事件在 events 表
-model notice_events {
-  id      BigInt   @id @default(autoincrement())
-  ts      DateTime @default(now()) @db.Timestamptz(6)
-  level   String   @default("info")
-  source  String   @default("")
-  message String   @default("")
-
-  @@map("notice_events")
+  @@map("notice_digest_notes")
 }
 
 model ext_inbox {
@@ -106,6 +103,8 @@ model ext_inbox {
   files       Json     @default("[]")
   taken       Boolean  @default(false)
   created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("collector_inbox")
 }
 
 model gaps {
@@ -116,6 +115,8 @@ model gaps {
   missing     Int      @default(0)
   detected_at DateTime @default(now()) @db.Timestamptz(6)
   note        String   @default("")
+
+  @@map("collector_gaps")
 }
 
 model groups {
@@ -128,6 +129,8 @@ model groups {
   members  Int?
   platform String   @default("qq")
   room_id  String?
+
+  @@map("notice_groups")
 }
 
 model heartbeat {
@@ -139,6 +142,8 @@ model heartbeat {
   note               String    @default("")
   source             String    @default("")
   disconnected_since DateTime? @db.Timestamptz(6)
+
+  @@map("collector_heartbeats")
 }
 
 model item_files {
@@ -153,8 +158,9 @@ model item_files {
   fetched_at DateTime @default(now()) @db.Timestamptz(6)
   items      items?   @relation(fields: [item_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@unique([message_id, name], map: "item_files_unique_idx")
-  @@index([item_id], map: "item_files_item_idx")
+  @@unique([message_id, name], map: "notice_item_files_unique_idx")
+  @@index([item_id], map: "notice_item_files_item_idx")
+  @@map("notice_item_files")
 }
 
 model item_sources {
@@ -170,6 +176,7 @@ model item_sources {
   items        items     @relation(fields: [item_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([item_id, message_id])
+  @@map("notice_item_sources")
 }
 
 model items {
@@ -196,8 +203,9 @@ model items {
   item_sources  item_sources[]
   pushes        pushes[]
 
-  @@index([group_id, created_at(sort: Desc)], map: "items_group_idx")
-  @@index([status, due_at], map: "items_status_due_idx")
+  @@index([group_id, created_at(sort: Desc)], map: "notice_items_group_idx")
+  @@index([status, due_at], map: "notice_items_status_due_idx")
+  @@map("notice_items")
 }
 
 model jobs {
@@ -211,7 +219,8 @@ model jobs {
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   finished_at DateTime? @db.Timestamptz(6)
 
-  @@index([created_at(sort: Desc)], map: "jobs_created_idx")
+  @@index([created_at(sort: Desc)], map: "job_queue_created_idx")
+  @@map("job_queue")
 }
 
 model llm_usage {
@@ -235,5 +244,6 @@ model pushes {
   note    String   @default("")
   items   items?   @relation(fields: [item_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@index([item_id, kind], map: "pushes_item_kind_idx")
+  @@index([item_id, kind], map: "notice_pushes_item_kind_idx")
+  @@map("notice_pushes")
 }

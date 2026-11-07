@@ -183,7 +183,7 @@ def _overlay_settings() -> None:
             user=DB_DSN["user"], password=DB_DSN["password"],
             connect_timeout=3, autocommit=True,
         ) as conn, conn.cursor() as cur:
-            cur.execute("SELECT key, value FROM settings")
+            cur.execute("SELECT key, value FROM app_settings")
             rows = cur.fetchall()
     except Exception:
         return

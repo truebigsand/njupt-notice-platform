@@ -31,7 +31,7 @@ export default async function ConsoleOverviewPage() {
     db.monitor_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
     db.heartbeat.findMany({ orderBy: { id: "asc" } }),
     db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
-      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
+      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM collector_gaps
       WHERE detected_at > now() - interval '24 hours'`,
     db.items.count({ where: { status: "new" } }).catch(() => null),
     db.reading_pushes.findMany({ orderBy: { sent_at: "desc" }, take: 5, include: { readings: true } }),

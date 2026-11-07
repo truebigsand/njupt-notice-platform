@@ -26,7 +26,7 @@ def event(level: str, source: str, message: str) -> None:
     """记一条事件；失败不影响主流程。"""
     try:
         with connect() as c, c.cursor() as cur:
-            cur.execute("INSERT INTO events (level, source, message) VALUES (%s,%s,%s)",
+            cur.execute("INSERT INTO system_events (level, source, message) VALUES (%s,%s,%s)",
                         (level, source, message[:2000]))
     except Exception:
         pass
