@@ -1,16 +1,18 @@
 # 部署
 
-站点跑在 k3s 的 `njupt` 命名空间里，工作负载固定调度到 `node-b`；数据库是宿主机上的 PostgreSQL 主库，不在集群内。
+站点跑在 k3s 的 `njupt` 命名空间；web 两个副本分别落在 node-a/node-b 两台节点。数据库是宿主机上的 PostgreSQL 主库（node-b:5432）与异步副库（node-a:5433），不在集群内。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
 | `docker/web.Dockerfile` | 单镜像：Next standalone + Python（读报/监测/通知循环共用） |
-| `deploy/k8s/` | 命名空间、配置卷、web、两个定时任务、通知循环 |
+| `deploy/k8s/` | 命名空间、web、两个定时任务、通知循环 |
+| `deploy/configmaps.sh` | 从宿主上的配置文件生成 ConfigMap（配置内容不进 git） |
+| `deploy/seed-settings.py` | 把旧的 `config.local.toml` 写进 `settings` 表 |
 | `deploy/build.sh` | 在 node-b 构建镜像并导入 k3s 的 containerd |
 | `deploy/apply.sh` | 在 node-b 替换镜像标签并下发清单 |
-| `deploy/deploy.sh` | 本机一条龙：同步源码 → 构建 → 下发 |
+| `deploy/deploy.sh` | 本机一条龙：同步源码 → 构建 → 推到两台 → 下发 |
 
 ## 首次准备
 
@@ -18,10 +20,11 @@
 
 ```bash
 mkdir -p /var/lib/njupt/config/{console,notice}
-# 从旧部署复制 config.toml 与 config.local.toml 到对应目录，属主 1000
-chown -R 1000:1000 /var/lib/njupt
+# 放入 config.toml 与 config.local.toml（属主 1000）
 
-# 环境变量 → Secret
+bash deploy/configmaps.sh
+python3 deploy/seed-settings.py /var/lib/njupt/config/console/config.local.toml
+
 kubectl -n njupt create secret generic njupt-env --from-env-file=/opt/njupt/config/njupt.env --dry-run=client -o yaml | kubectl apply -f -
 ```
 
@@ -33,19 +36,23 @@ kubectl -n njupt create secret generic njupt-env --from-env-file=/opt/njupt/conf
 deploy/deploy.sh
 ```
 
-脚本做的事：`git rev-parse --short HEAD` 作镜像标签；把 `web/`、`jobs/`、`notifier/`、`docker/`、`deploy/` 同步到 node-b 的 `/root/njupt-build`；构建 `njupt-web:<tag>` 并导入 containerd；按标签渲染清单并 apply。
+脚本做的事：`git rev-parse --short HEAD` 作镜像标签；同步 `web/`、`jobs/`、`notifier/`、`docker/`、`deploy/` 到 node-b；构建 `njupt-web:<tag>`；把镜像推到 node-a 与 node-b 的 containerd；按标签渲染清单并 apply。两个副本分别落在两台节点，任一台缺镜像都会部署失败。
 
 镜像标签与提交一一对应，回滚就是把某个旧标签重新 apply。
 
 ## 配置
 
-- `config.toml`：公开默认值，随仓库维护。
-- `config.local.toml`：部署私有值（SMTP 口令、QQ 地址、令牌），由控制台的「通知通道」页写入，保存在配置卷里，不入库。
+- `config.toml`：默认值，由 ConfigMap `njupt-console-config` / `njupt-notice-config` 提供。
+- `settings` 表：控制台可改的 `channels.*` 与 `reading.*`，保存后本进程立即生效、其余副本 5 秒内同步。
 - 其余凭据走 Secret `njupt-env`（见 `env.example`）。
+
+## 库跟随
+
+web 侧的 `lib/db-failover.ts` 每 10 秒探测两台库的 `pg_is_in_recovery()`：可写优先，没有可写就退到可读的副库。主库故障时看板仍可渲染；在 node-a 执行 `pg_ctlcluster 18 main promote` 后写入自动恢复，不需要重启 Pod 或改 k8s 资源。
 
 ## 定时任务
 
-`njupt-reading` 与 `njupt-monitor` 每 5 分钟各跑一次，等价于原来的两个 systemd timer。手动触发：
+`njupt-reading` 与 `njupt-monitor` 每 5 分钟各跑一次。手动触发：
 
 ```bash
 kubectl -n njupt create job --from=cronjob/njupt-reading reading-manual
@@ -54,12 +61,9 @@ kubectl -n njupt create job --from=cronjob/njupt-reading reading-manual
 ## 回滚
 
 ```bash
-# 站点
+git revert <commit>
 kubectl -n njupt delete -f deploy/k8s/
-# 数据与配置不动
-
-# 访问入口
-# 1Panel 站点 notice.example.com 的上游改回旧地址
+git checkout <上一个 commit> -- deploy/k8s/ && kubectl apply -f deploy/k8s/
 ```
 
-旧 systemd 部署在观察期内保持可启动：`systemctl start njupt-web njupt-notice-notifier njupt-jobs-reading.timer njupt-jobs-monitor.timer`，采集端 `PGPORT` 改回旧库端口即可。
+数据与配置不动：`settings` 表、ConfigMap 留在集群里不影响旧版本代码。
