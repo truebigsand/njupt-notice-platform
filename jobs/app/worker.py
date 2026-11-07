@@ -10,7 +10,7 @@ import asyncio
 import json
 import time
 
-from . import db, reading
+from . import config, db, reading
 
 POLL_SECONDS = 2
 
@@ -70,6 +70,7 @@ def main() -> None:
         jid, kind, arg = int(row["id"]), row["kind"], row["arg"] or ""
         print(f"[worker] 开始 #{jid} {kind} {arg}".rstrip(), flush=True)
         try:
+            config.reload_settings()   # 控制台改过读报板块等设置，执行前重读一次
             result = asyncio.run(_run(kind, arg))
             state = "done" if result.get("ok") else "failed"
             _finish(jid, state, result)

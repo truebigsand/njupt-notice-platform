@@ -171,7 +171,7 @@ DB_DSN = {
 }
 
 
-def _overlay_settings() -> None:
+def reload_settings() -> None:
     """settings 表里的覆盖值（网页可改）优先于 TOML；读不到就用默认值。"""
     try:
         import psycopg
@@ -182,6 +182,7 @@ def _overlay_settings() -> None:
             host=DB_DSN["host"], port=DB_DSN["port"], dbname=DB_DSN["dbname"],
             user=DB_DSN["user"], password=DB_DSN["password"],
             connect_timeout=3, autocommit=True,
+            target_session_attrs=os.environ.get("PGTARGETSESSIONATTRS", "read-write"),
         ) as conn, conn.cursor() as cur:
             cur.execute("SELECT key, value FROM app_settings")
             rows = cur.fetchall()
@@ -205,4 +206,4 @@ def _overlay_settings() -> None:
             bag[name] = value
 
 
-_overlay_settings()
+reload_settings()

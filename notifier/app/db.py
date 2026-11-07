@@ -17,6 +17,7 @@ def connect() -> psycopg.Connection:
         password=os.environ["PGPASSWORD"],
         autocommit=True,
         connect_timeout=10,
+        target_session_attrs=os.environ.get("PGTARGETSESSIONATTRS", "read-write"),
         options="-c timezone=Asia/Shanghai",
         row_factory=dict_row,
     )
