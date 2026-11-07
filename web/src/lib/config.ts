@@ -1,17 +1,14 @@
-import { readFileSync, writeFileSync } from "node:fs"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 
 import { parse } from "smol-toml"
+
+import { db } from "./db"
 
 type Rec = Record<string, unknown>
 
 function configDir(): string {
   return process.env.NJUPT_CONFIG_DIR || path.join(process.cwd(), "config")
-}
-
-function localPath(): string {
-  return path.join(configDir(), "config.local.toml")
 }
 
 function readToml(file: string): Rec {
@@ -24,33 +21,74 @@ function readToml(file: string): Rec {
   }
 }
 
-function isRecord(v: unknown): v is Rec {
-  return typeof v === "object" && v !== null && !Array.isArray(v)
-}
+const DEFAULTS = readToml(path.join(configDir(), "config.toml"))
 
-function merge(base: Rec, over: Rec): void {
-  for (const [k, v] of Object.entries(over)) {
-    const cur = base[k]
-    if (isRecord(v) && isRecord(cur)) merge(cur, v)
-    else base[k] = v
+const NUMERIC_KEYS = new Set(["channels.smtp_port", "channels.qq_default_uin"])
+const LIST_KEYS = new Set(["reading.sections"])
+
+let overrides: Record<string, string> = {}
+let loadedAt = 0
+let inFlight: Promise<void> | null = null
+
+function coerce(key: string, raw: string): unknown {
+  if (LIST_KEYS.has(key)) return raw.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
+  if (NUMERIC_KEYS.has(key)) {
+    const n = Number(raw)
+    return Number.isFinite(n) ? n : 0
   }
+  return raw
 }
 
-let cached: Rec | null = null
+function apply(target: Rec, key: string, value: unknown): void {
+  const dot = key.indexOf(".")
+  if (dot < 0) return
+  const section = key.slice(0, dot)
+  const bag = (target[section] as Rec | undefined) ?? {}
+  bag[key.slice(dot + 1)] = value
+  target[section] = bag
+}
 
-/** 读 config.toml 并叠加 config.local.toml；保存后清缓存重读。 */
-export function effectiveConfig(): Rec {
-  if (cached) return cached
-  const dir = configDir()
-  const cfg = readToml(path.join(dir, "config.toml"))
-  merge(cfg, readToml(path.join(dir, "config.local.toml")))
-  cached = cfg
+/** config.toml 的默认值叠上 settings 里的覆盖值；两层扁平结构足够 */
+function merged(): Rec {
+  const cfg: Rec = {}
+  for (const [key, value] of Object.entries(DEFAULTS)) {
+    cfg[key] = typeof value === "object" && value !== null && !Array.isArray(value) ? { ...(value as Rec) } : value
+  }
+  for (const [key, value] of Object.entries(overrides)) apply(cfg, key, coerce(key, value))
   return cfg
 }
 
+/** 从 settings 拉覆盖值；单飞，失败时保留上一份 */
+async function load(): Promise<void> {
+  if (inFlight) return inFlight
+  inFlight = (async () => {
+    try {
+      const rows = await db.setting.findMany()
+      overrides = Object.fromEntries(rows.map((row) => [row.key, row.value]))
+      loadedAt = Date.now()
+    } catch (err) {
+      console.error("[config] 读取 settings 失败", err)
+    } finally {
+      inFlight = null
+    }
+  })()
+  return inFlight
+}
+
+/** 渲染前调用：fresh=true 强制读库，否则保证至少加载过一次 */
+export async function ready(fresh = false): Promise<void> {
+  if (fresh || !loadedAt) await load()
+}
+
+setInterval(() => void load(), 5000).unref()
+
+export function effectiveConfig(): Rec {
+  return merged()
+}
+
 export function section(name: string): Rec {
-  const v = effectiveConfig()[name]
-  return isRecord(v) ? v : {}
+  const value = effectiveConfig()[name]
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Rec) : {}
 }
 
 export function editable(): Record<string, string> {
@@ -63,101 +101,14 @@ export function editable(): Record<string, string> {
   return out
 }
 
-const RAW_KEYS = new Set(["reading.sections"])
-const LINE_RE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/
-
-function quote(value: string): string {
-  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
-}
-
-function renderValue(dotted: string, value: string): string {
-  if (RAW_KEYS.has(dotted)) {
-    const items = value.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
-    return `[${items.map(quote).join(", ")}]`
-  }
-  return quote(value)
-}
-
-function unquote(raw: string): string {
-  const text = raw.trim().startsWith('"') ? raw.trim() : raw.split("#")[0].trim()
-  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
-    return text.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\")
-  }
-  return text
-}
-
-/** 把 channels.*、reading.* 写回 config.local.toml：逐行替换保留注释，缺失键追到对应段落，写前备份 5 份。 */
-export function saveLocal(updates: Record<string, string>): { changed: string[]; appended: string[] } {
-  if (!Object.keys(updates).length) return { changed: [], appended: [] }
-
-  const file = localPath()
-  const dir = configDir()
-  const text = existsSync(file) ? readFileSync(file, "utf8") : "# 本机私有配置，不入库\n"
-  const lines = text.split(/\r?\n/)
+/** 写回 settings：逐键 upsert，并立即刷新本进程缓存 */
+export async function saveLocal(updates: Record<string, string>): Promise<{ changed: string[] }> {
   const changed: string[] = []
-  const appended: string[] = []
-  const missing = new Map<string, string[]>()
-
-  for (const [dotted, value] of Object.entries(updates)) {
-    const [sec, key] = dotted.split(".")
-    let inSection = false
-    let replaced = false
-    for (let i = 0; i < lines.length; i += 1) {
-      const stripped = lines[i].trim()
-      if (stripped.startsWith("[") && stripped.endsWith("]")) {
-        inSection = stripped.slice(1, -1).trim() === sec
-        continue
-      }
-      const m = LINE_RE.exec(lines[i])
-      if (inSection && m && m[1] === key) {
-        if (unquote(m[2]) !== value) {
-          lines[i] = `${key} = ${renderValue(dotted, value)}`
-          changed.push(dotted)
-        }
-        replaced = true
-        break
-      }
-    }
-    if (!replaced) {
-      const list = missing.get(sec) ?? []
-      list.push(`${key} = ${renderValue(dotted, value)}`)
-      missing.set(sec, list)
-      appended.push(dotted)
-    }
+  for (const [key, value] of Object.entries(updates)) {
+    if ((overrides[key] ?? "") !== value) changed.push(key)
+    await db.setting.upsert({ where: { key }, create: { key, value }, update: { value } })
+    overrides[key] = value
   }
-
-  for (const [sec, kv] of missing) {
-    const header = `[${sec}]`
-    const idx = lines.findIndex((l) => l.trim() === header)
-    if (idx >= 0) lines.splice(idx + 1, 0, ...kv)
-    else lines.push("", header, ...kv)
-  }
-
-  if (existsSync(file)) {
-    const backupDir = path.join(dir, "backup")
-    mkdirSync(backupDir, { recursive: true })
-    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)
-    copyFileSync(file, path.join(backupDir, `config.local.toml.${stamp}`))
-    const olds = readdirSync(backupDir).filter((n) => n.startsWith("config.local.toml.")).sort()
-    for (const old of olds.slice(0, Math.max(0, olds.length - 5))) {
-      unlinkSync(path.join(backupDir, old))
-    }
-  }
-
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(file, `${lines.join("\n")}\n`, "utf8")
-  try {
-    chmodSync(file, 0o600)
-  } catch {
-    // Windows 上无意义
-  }
-
-  cached = null
-  effectiveConfig()
-  return { changed, appended }
-}
-
-/** 敏感值：优先环境变量，其次 config.local.toml 的 [secrets]。 */
-export function secret(key: string, fallback = ""): string {
-  return process.env[key] || String(section("secrets")[key] ?? fallback)
+  loadedAt = Date.now()
+  return { changed }
 }

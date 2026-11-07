@@ -5,7 +5,7 @@ import { redirect } from "next/navigation"
 
 import { db } from "@/lib/db"
 import { nameFor, notify } from "@/lib/channels"
-import { editable, saveLocal } from "@/lib/config"
+import { editable, ready, saveLocal } from "@/lib/config"
 import { requireUser } from "@/lib/guard"
 
 const CHANNEL_KEYS = [
@@ -38,7 +38,7 @@ export async function saveChannels(formData: FormData) {
     if (isSecret(key) && value === "") continue
     updates[`channels.${key}`] = value
   }
-  const out = saveLocal(updates)
+  const out = await saveLocal(updates)
   revalidatePath("/console/channels")
   redirect(`/console/channels?msg=${encodeURIComponent(`已保存 ${out.changed.length} 项`)}`)
 }
@@ -70,6 +70,7 @@ export async function testChannel(formData: FormData) {
 }
 
 export async function currentChannelNames() {
+  await ready()
   const conf = editable()
   return { fromName: nameFor("console"), keys: Object.keys(conf) }
 }

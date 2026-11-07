@@ -23,7 +23,7 @@ export async function saveReading(formData: FormData) {
   await requireUser()
   const sendAt = String(formData.get("send_at") ?? "18:30").trim() || "18:30"
   const sections = String(formData.get("sections") ?? "").trim()
-  const out = saveLocal({ "reading.send_at": sendAt, "reading.sections": sections })
+  const out = await saveLocal({ "reading.send_at": sendAt, "reading.sections": sections })
   revalidatePath("/console/reading")
   redirect(`/console/reading?msg=${encodeURIComponent(`已保存 ${out.changed.length} 项`)}`)
 }

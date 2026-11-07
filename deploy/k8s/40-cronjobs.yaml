@@ -44,7 +44,7 @@ spec:
                   value: /config/console
               volumeMounts:
                 - name: config
-                  mountPath: /config
+                  mountPath: /config/console
                   readOnly: true
               resources:
                 requests:
@@ -59,9 +59,8 @@ spec:
                   drop: ["ALL"]
           volumes:
             - name: config
-              persistentVolumeClaim:
-                claimName: njupt-config
-                readOnly: true
+              configMap:
+                name: njupt-console-config
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -108,7 +107,7 @@ spec:
                   value: /config/console
               volumeMounts:
                 - name: config
-                  mountPath: /config
+                  mountPath: /config/console
                   readOnly: true
               resources:
                 requests:
@@ -123,6 +122,5 @@ spec:
                   drop: ["ALL"]
           volumes:
             - name: config
-              persistentVolumeClaim:
-                claimName: njupt-config
-                readOnly: true
+              configMap:
+                name: njupt-console-config

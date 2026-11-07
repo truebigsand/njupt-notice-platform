@@ -11,6 +11,15 @@ datasource db {
 
 // ---------- 控制台 ----------
 
+/// 控制台可编辑的配置（channels.* / reading.*），覆盖 config.toml 的默认值
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("settings")
+}
+
 model channel_tests {
   id      BigInt   @id @default(autoincrement())
   ts      DateTime @default(now()) @db.Timestamptz(6)

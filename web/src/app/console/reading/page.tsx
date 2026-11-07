@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ReadingPreview } from "@/components/reading-preview"
-import { editable } from "@/lib/config"
+import { editable, ready } from "@/lib/config"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
 
@@ -17,6 +17,7 @@ export const instant = false
 export default async function ReadingPage(props: { searchParams: Promise<{ msg?: string }> }) {
   await connection()
   const { msg } = await props.searchParams
+  await ready(true)
   const conf = editable()
   const pushes = await db.reading_pushes.findMany({
     orderBy: { sent_at: "desc" },

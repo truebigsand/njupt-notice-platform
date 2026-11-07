@@ -57,15 +57,12 @@ export default async function MonitorPage() {
   const stale = probeAge === null || probeAge > STALE_MIN * 60
   const bad = probes.filter((row) => !row.ok)
 
-  // 全库导出由宿主主库的每日任务产生，配置自备份由控制台保存时滚动生成
+  // 全库导出由宿主主库的每日任务产生
   const logicalDir = process.env.DB_BACKUP_DIR || "/backup"
-  const configDir = process.env.NJUPT_CONFIG_DIR || "/config/console"
   const dump = newestMatching(logicalDir, /^all-.*\.sql\.gz$/)
-  const config = newestMatching(path.join(configDir, "backup"), /^config\.local\.toml\./)
 
   const copies = [
     { name: "全库导出", at: dump?.at ?? null, warn: 36, hint: "pg_dumpall，保留 7 天，另存一台" },
-    { name: "配置自备份", at: config?.at ?? null, warn: 720, hint: "保存通知通道配置时滚动保留 5 份" },
   ]
 
   const dbRows = [

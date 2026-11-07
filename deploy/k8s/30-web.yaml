@@ -7,10 +7,13 @@ metadata:
     app.kubernetes.io/name: njupt-web
     app.kubernetes.io/part-of: njupt
 spec:
-  replicas: 1
-  # 配置是可写文件、进程内缓存，只允许一个写者，因此不做滚动并存
+  replicas: 2
+  # 强制反亲和下一节点一个，多起的第三个排不上，所以先删后建
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: njupt-web
@@ -21,8 +24,13 @@ spec:
         app.kubernetes.io/part-of: njupt
     spec:
       automountServiceAccountToken: false
-      nodeSelector:
-        kubernetes.io/hostname: node-b
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: njupt-web
+              topologyKey: kubernetes.io/hostname
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000
@@ -51,7 +59,8 @@ spec:
               value: /backup
           volumeMounts:
             - name: config
-              mountPath: /config
+              mountPath: /config/console
+              readOnly: true
             - name: backup
               mountPath: /backup
               readOnly: true
@@ -71,19 +80,19 @@ spec:
             periodSeconds: 20
           resources:
             requests:
-              cpu: 100m
-              memory: 192Mi
+              cpu: 150m
+              memory: 256Mi
             limits:
               cpu: "1"
-              memory: 768Mi
+              memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
       volumes:
         - name: config
-          persistentVolumeClaim:
-            claimName: njupt-config
+          configMap:
+            name: njupt-console-config
         - name: backup
           hostPath:
             path: /var/backups/pg
@@ -101,6 +110,8 @@ metadata:
     app.kubernetes.io/part-of: njupt
 spec:
   type: ClusterIP
+  # 每台节点上的 gateway 只打本节点的 web，避免 node-b 失联后死端点还在
+  internalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: njupt-web
   ports:

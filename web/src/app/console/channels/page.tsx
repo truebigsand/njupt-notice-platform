@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { editable } from "@/lib/config"
+import { editable, ready } from "@/lib/config"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
 
@@ -42,6 +42,7 @@ const QQ_FIELDS: Field[] = [
 export default async function ChannelsPage(props: { searchParams: Promise<{ msg?: string }> }) {
   await connection()
   const { msg } = await props.searchParams
+  await ready(true)
   const conf = editable()
   const value = (key: string) => (isSecret(key) ? "" : (conf[`channels.${key}`] ?? ""))
   const isSet = (key: string) => Boolean(conf[`channels.${key}`])

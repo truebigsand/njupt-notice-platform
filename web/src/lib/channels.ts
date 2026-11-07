@@ -1,6 +1,6 @@
 import nodemailer from "nodemailer"
 
-import { section } from "./config"
+import { ready, section } from "./config"
 
 const TIMEOUT = 25_000
 
@@ -22,6 +22,7 @@ export function nameFor(kind: string): string {
 
 /** 给一个 QQ 号发私聊（OneBot v11 WS），默认取配置里的收件人。 */
 export async function sendQQ(text: string, uin?: number | string): Promise<Result> {
+  await ready()
   const c = channels()
   const raw = String(c.qq_url ?? "").trim()
   if (!raw) return [false, "QQ 通道未配置"]
@@ -87,6 +88,7 @@ export async function sendQQ(text: string, uin?: number | string): Promise<Resul
 }
 
 export async function sendMail(subject: string, text: string, html = "", kind = "console"): Promise<Result> {
+  await ready()
   const c = channels()
   const host = String(c.smtp_host ?? "")
   const user = String(c.smtp_user ?? "")

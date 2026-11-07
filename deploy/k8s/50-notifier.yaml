@@ -58,7 +58,7 @@ spec:
                   key: PGPASSWORD
           volumeMounts:
             - name: config
-              mountPath: /config
+              mountPath: /config/notice
               readOnly: true
           resources:
             requests:
@@ -73,6 +73,6 @@ spec:
               drop: ["ALL"]
       volumes:
         - name: config
-          persistentVolumeClaim:
-            claimName: njupt-config
+          configMap:
+            name: njupt-notice-config
             readOnly: true
