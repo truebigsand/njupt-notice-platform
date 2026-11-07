@@ -1,6 +1,6 @@
 # 部署
 
-站点跑在 k3s 的 `njupt` 命名空间；web 两个副本分别落在 node-a/node-b 两台节点。数据库是宿主机上的 PostgreSQL 主库（node-b:5432）与异步副库（node-a:5433），不在集群内。
+站点跑在 k3s 的 `njupt` 命名空间；web 两个副本分别落在 node-a/node-b 两台节点。数据库是宿主机上的 PostgreSQL 主库（node-b:5432）与异步副库（node-a:5432），不在集群内。
 
 ## 目录
 
