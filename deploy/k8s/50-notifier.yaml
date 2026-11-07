@@ -30,7 +30,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: notifier
-          image: njupt-web:REPLACE
+          image: njupt-worker:REPLACE
           imagePullPolicy: IfNotPresent
           command: ["python3", "-m", "app.notify"]
           workingDir: /app/notifier

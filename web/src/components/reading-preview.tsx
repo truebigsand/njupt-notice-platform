@@ -2,8 +2,44 @@
 
 import { useState, useTransition } from "react"
 
-import { previewReading, type PreviewResult } from "@/app/console/reading/actions"
+import { previewReading } from "@/app/console/reading/actions"
 import { Button } from "@/components/ui/button"
+
+type PreviewResult = {
+  ok: boolean
+  note?: string
+  title?: string
+  section?: string
+  words?: number
+  url?: string
+  subject?: string
+  published?: string
+  body?: string
+}
+
+type JobResult = {
+  ok?: boolean
+  note?: string
+  article?: Record<string, unknown> | null
+  body?: string
+}
+
+function toPreview(raw: JobResult, state: string): PreviewResult {
+  const article = raw?.article ?? null
+  if (state !== "done" || !article) {
+    return { ok: false, note: raw?.note || "没有可用候选，可能都推过了，或抓取失败" }
+  }
+  return {
+    ok: true,
+    title: String(article.title ?? ""),
+    section: String(article.section ?? ""),
+    words: Number(article.words ?? 0),
+    url: String(article.url ?? ""),
+    subject: String(article.subject ?? ""),
+    published: String(article.published_at ?? ""),
+    body: String(raw.body ?? ""),
+  }
+}
 
 export function ReadingPreview() {
   const [result, setResult] = useState<PreviewResult | null>(null)
@@ -11,8 +47,22 @@ export function ReadingPreview() {
 
   const run = () => {
     startTransition(async () => {
-      const res = await previewReading()
-      setResult(res)
+      try {
+        const { jid } = await previewReading()
+        const deadline = Date.now() + 600_000
+        while (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 1500))
+          const res = await fetch(`/job/${jid}`, { cache: "no-store" })
+          if (!res.ok) continue
+          const data = (await res.json()) as { state: string; result: string }
+          if (data.state === "queued" || data.state === "running") continue
+          setResult(toPreview(JSON.parse(data.result || "{}") as JobResult, data.state))
+          return
+        }
+        setResult({ ok: false, note: "超过 10 分钟仍未结束，按失败处理" })
+      } catch {
+        setResult({ ok: false, note: "预览任务提交失败" })
+      }
     })
   }
 

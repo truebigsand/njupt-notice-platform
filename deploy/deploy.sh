@@ -10,7 +10,6 @@ CTR_BM2=/var/lib/rancher/k3s/bin/k3s
 cd "$(dirname "$0")/.."
 
 TAG=$(git rev-parse --short HEAD)
-IMAGE="njupt-web:$TAG"
 if [ -n "$(git status --porcelain)" ]; then
   echo "warning: 工作区有未提交改动，镜像标签仍是 $TAG"
 fi
@@ -23,9 +22,11 @@ tar -czf - \
 
 ssh "$NODE_B" "bash /root/njupt-build/deploy/build.sh $TAG"
 
-# 两个副本会分别落在两台节点上，镜像必须两边都有
-ssh "$NODE_B" "docker save $IMAGE" | ssh "$NODE_A" "$CTR_BM1 ctr -n k8s.io images import -"
-ssh "$NODE_B" "$CTR_BM2 ctr -n k8s.io images ls -q | grep -qx 'docker.io/library/$IMAGE'"
-ssh "$NODE_A" "$CTR_BM1 ctr -n k8s.io images ls -q | grep -qx 'docker.io/library/$IMAGE'"
+# 两个镜像都要推到两台节点：web 副本分居两机，worker/notifier/CronJob 也可能被调度过去
+for image in "njupt-web:$TAG" "njupt-worker:$TAG"; do
+  ssh "$NODE_B" "docker save $image" | ssh "$NODE_A" "$CTR_BM1 ctr -n k8s.io images import -"
+  ssh "$NODE_B" "$CTR_BM2 ctr -n k8s.io images ls -q | grep -qx 'docker.io/library/$image'"
+  ssh "$NODE_A" "$CTR_BM1 ctr -n k8s.io images ls -q | grep -qx 'docker.io/library/$image'"
+done
 
 ssh "$NODE_B" "bash /root/njupt-build/deploy/apply.sh $TAG"

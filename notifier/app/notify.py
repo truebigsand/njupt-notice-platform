@@ -191,10 +191,10 @@ async def expire(conn) -> None:
         cur.execute("UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()")
         if cur.rowcount:
             print(f"[expire] {cur.rowcount} 条已过期", flush=True)
-        # 采集端可能没接住的任务，超时判失败，免得页面一直等
+        # 采集端或 worker 没接住的任务，超时判失败，免得页面一直等
         cur.execute(
-            """UPDATE jobs SET state = 'failed', result = '采集端没有执行（可能不在线）', finished_at = now()
-               WHERE state = 'running' AND created_at < now() - interval '10 minutes'"""
+            """UPDATE jobs SET state = 'failed', result = '没有被执行（执行方可能不在线）', finished_at = now()
+               WHERE state IN ('queued', 'running') AND created_at < now() - interval '10 minutes'"""
         )
         cur.execute("DELETE FROM jobs WHERE created_at < now() - interval '30 days'")
 

@@ -51,10 +51,6 @@ spec:
               value: production
             - name: NJUPT_CONFIG_DIR
               value: /config
-            - name: JOBS_PYTHON
-              value: python3
-            - name: JOBS_DIR
-              value: /app/jobs
             - name: DB_BACKUP_DIR
               value: /backup
           volumeMounts:

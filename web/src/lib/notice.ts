@@ -16,10 +16,10 @@ export type StatusKey = (typeof STATUSES)[number]["key"]
 /** 停用群的事项不进列表；重新启用即回来。 */
 export const VISIBLE = Prisma.sql`NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled)`
 
-/** 把任务排给采集端后立刻返回，不等执行结果。 */
-export async function submitJob(kind: string, arg = ""): Promise<number> {
+/** 把任务排进队列后立刻返回，不等执行结果。 */
+export async function submitJob(kind: string, arg = "", target = "collector"): Promise<number> {
   const rows = await db.$queryRaw<Array<{ id: bigint }>>`
-    INSERT INTO jobs (kind, arg) VALUES (${kind}, ${arg}) RETURNING id`
+    INSERT INTO jobs (kind, arg, target, state) VALUES (${kind}, ${arg}, ${target}, 'queued') RETURNING id`
   const id = rows[0].id
   await db.$executeRaw`SELECT pg_notify(${JOB_CHANNEL}, ${String(id)})`
   return Number(id)

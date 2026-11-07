@@ -204,7 +204,9 @@ model jobs {
   id          BigInt    @id @default(autoincrement())
   kind        String
   arg         String    @default("")
-  state       String    @default("running")
+  /// collector = 笔记本采集端，worker = 集群里的任务进程
+  target      String    @default("collector")
+  state       String    @default("queued")
   result      String    @default("")
   created_at  DateTime  @default(now()) @db.Timestamptz(6)
   finished_at DateTime? @db.Timestamptz(6)

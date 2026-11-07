@@ -32,7 +32,7 @@ spec:
             runAsNonRoot: true
           containers:
             - name: reading
-              image: njupt-web:REPLACE
+              image: njupt-worker:REPLACE
               imagePullPolicy: IfNotPresent
               command: ["python3", "-m", "app.reading", "--once"]
               workingDir: /app/jobs
@@ -95,7 +95,7 @@ spec:
             runAsNonRoot: true
           containers:
             - name: monitor
-              image: njupt-web:REPLACE
+              image: njupt-worker:REPLACE
               imagePullPolicy: IfNotPresent
               command: ["python3", "-m", "app.monitor", "--once"]
               workingDir: /app/jobs
