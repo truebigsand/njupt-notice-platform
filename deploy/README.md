@@ -9,8 +9,7 @@
 | `docker/web.Dockerfile` | 站点镜像：Node + Next standalone |
 | `docker/worker.Dockerfile` | 后台镜像：Python（读报/监测/通知循环/任务 worker） |
 | `deploy/k8s/` | 命名空间、web、worker、两个定时任务、通知循环 |
-| `deploy/configmaps.sh` | 把宿主上的配置文件合并成一个 config.toml 生成 ConfigMap |
-| `deploy/seed-settings.py` | 把旧的 `config.local.toml` 写进 `app_settings` 表 |
+| `deploy/configmaps.sh` | 把 `/opt/njupt/config/config.toml` 同步成 ConfigMap |
 | `deploy/build.sh` | 在 node-b 构建两个镜像并导入 k3s 的 containerd |
 | `deploy/apply.sh` | 在 node-b 替换镜像标签并下发清单 |
 | `deploy/deploy.sh` | 本机一条龙：同步源码 → 构建 → 推到两台 → 下发 |
@@ -20,11 +19,10 @@
 在 node-b 上：
 
 ```bash
-mkdir -p /var/lib/njupt/config/{console,notice}
-# 放入 config.toml 与 config.local.toml（属主 1000）
+mkdir -p /opt/njupt/config
+# 放入合并后的 config.toml（channels/reading/collector/ingest/extract/notify/retention）
 
 bash deploy/configmaps.sh
-python3 deploy/seed-settings.py /var/lib/njupt/config/console/config.local.toml
 
 kubectl -n njupt create secret generic njupt-env --from-env-file=/opt/njupt/config/njupt.env --dry-run=client -o yaml | kubectl apply -f -
 ```
@@ -43,7 +41,7 @@ deploy/deploy.sh
 
 ## 配置
 
-- `config.toml`：默认值，由 ConfigMap `njupt-config` 提供（`deploy/configmaps.sh` 把 console/notice 三份文件合并成一份）。
+- `config.toml`：默认值，源文件在 `/opt/njupt/config/config.toml`，由 `deploy/configmaps.sh` 同步成 ConfigMap。
 - `app_settings` 表：控制台可改的 `channels.*` 与 `reading.*`，保存后本进程立即生效、其余副本 5 秒内同步。
 - 其余凭据走 Secret `njupt-env`（见 `env.example`）。数据库登录角色统一为 `njupt_app`，采集端用 `njupt`。
 
