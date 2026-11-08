@@ -3,7 +3,7 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { STATUSES, VISIBLE, jobOf } from "@/lib/notice"
+import { STATUSES, jobOf } from "@/lib/notice"
 import { statusTone } from "@/lib/status"
 import { JobWatcher } from "@/components/job-watcher"
 import { db } from "@/lib/db"
@@ -41,7 +41,7 @@ export default async function BoardListPage(props: {
   const q = (sp.q ?? "").trim()
   const sort = sp.sort ?? "due"
 
-  const where = [VISIBLE, Prisma.sql`i.status = ${status}`]
+  const where = [Prisma.sql`NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled)`, Prisma.sql`i.status = ${status}`]
   if (group) where.push(Prisma.sql`i.group_id = ${group}`)
   if (q) {
     const like = `%${q}%`
@@ -56,7 +56,8 @@ export default async function BoardListPage(props: {
       FROM notice_items i WHERE ${Prisma.join(where, " AND ")} ORDER BY ${order} LIMIT 500`,
     db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }], select: { id: true, name: true } }),
     db.$queryRaw<Array<{ status: string; n: bigint }>>`
-      SELECT i.status, count(*) AS n FROM notice_items i WHERE ${VISIBLE} GROUP BY i.status`,
+      SELECT i.status, count(*) AS n FROM notice_items i
+      WHERE NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled) GROUP BY i.status`,
     jobOf(sp.job),
   ])
 

@@ -1,5 +1,3 @@
-import { Prisma } from "@/generated/prisma"
-
 import { db } from "./db"
 
 export const JOB_CHANNEL = "njupt_job"
@@ -13,8 +11,7 @@ export const STATUSES = [
 
 export type StatusKey = (typeof STATUSES)[number]["key"]
 
-/** 停用群的事项不进列表；重新启用即回来。 */
-export const VISIBLE = Prisma.sql`NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled)`
+/** 停用群的事项不进列表。条件直接写进各页 SQL：跨模块传 Prisma.sql 片段在打包后会丢类型。 */
 
 /** 把任务排进队列后立刻返回，不等执行结果。 */
 export async function submitJob(kind: string, arg = "", target = "collector"): Promise<number> {
