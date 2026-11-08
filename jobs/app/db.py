@@ -16,7 +16,7 @@ def connect() -> psycopg.Connection:
         user=DB_DSN["user"],
         password=DB_DSN["password"],
         autocommit=True,
-        connect_timeout=10,
+        connect_timeout=15,
         target_session_attrs="read-write",
         options="-c timezone=Asia/Shanghai",
         row_factory=dict_row,

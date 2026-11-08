@@ -53,6 +53,29 @@ web 侧的 `lib/db-failover.ts` 每 10 秒探测两台库的 `pg_is_in_recovery(
 
 web 只负责投递：`job_queue` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，通知循环会判失败。
 
+## 主库故障切换（promote）
+
+node-b 失联时 web 会自动切到 node-a 的只读从库（看板可读、写入失败），Python 侧连不到可写库会持续重试。确认 node-b 不会回来后：
+
+```bash
+# 1. 先 fence：确认 node-b 真的不可用，避免网络分区时双主
+ssh root@192.0.2.20 "systemctl stop postgresql"   # 或断电
+
+# 2. 在 node-a 提升
+sudo pg_ctlcluster 18 main promote
+sudo -u root psql -U root -p 5432 -c "select pg_is_in_recovery()"   # 应为 f
+
+# 3. 修 collation（两台 OS 不同代，不修文本排序/索引不可信）
+sudo -u root psql -U root -p 5432 -d njupt -c "ALTER DATABASE njupt REFRESH COLLATION VERSION"
+sudo -u root psql -U root -p 5432 -d njupt -c "REINDEX DATABASE njupt"
+
+# 4. 验证：web 日志的 [db] active 仍为 standby（此时 node-a 是主库），
+#    worker/notifier/采集端靠多主机自动重连到 node-a，
+#    往 job_queue 投一条任务应能 done。
+```
+
+node-b 恢复后要重建为从库（`pg_basebackup`），不要把它原来的实例直接当主库启动。切换会丢异步复制最后几个事务，属预期。
+
 ## 定时任务
 
 `njupt-reading` 与 `njupt-monitor` 每 5 分钟各跑一次。手动触发：

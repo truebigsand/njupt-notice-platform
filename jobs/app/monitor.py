@@ -3,38 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from datetime import datetime, timezone
-from pathlib import Path
 
 from . import channels, db
 
 STALE_MIN = 15          # 超过这么久没有上报，认为探活端失联
 ALERT_EVERY_MIN = 60    # 失联告警最多每小时一条
-
-
-def ingest(payload: dict) -> dict:
-    """收一轮上报：逐项 upsert，配置里已删掉的目标随之清除。"""
-    names: list[str] = []
-    with db.connect() as conn, conn.cursor() as cur:
-        for t in payload.get("targets") or []:
-            name = str(t.get("name") or "").strip()
-            if not name:
-                continue
-            names.append(name)
-            cur.execute(
-                """INSERT INTO monitor_status (name, ok, note, since, checked_at)
-                   VALUES (%s, %s, %s, to_timestamp(%s), now())
-                   ON CONFLICT (name) DO UPDATE
-                      SET ok = EXCLUDED.ok, note = EXCLUDED.note,
-                          since = EXCLUDED.since, checked_at = now()""",
-                (name, bool(t.get("ok")), str(t.get("note") or "")[:200], t.get("since")),
-            )
-        if names:
-            cur.execute("DELETE FROM monitor_status WHERE name <> ALL(%s)", (names,))
-        cur.execute("SELECT count(*) AS n FROM monitor_status")
-        total = cur.fetchone()["n"]
-    return {"count": len(names), "total": total}
 
 
 def snapshot() -> dict:
@@ -46,24 +20,6 @@ def snapshot() -> dict:
     age = int((datetime.now(timezone.utc) - at).total_seconds()) if at else None
     return {"rows": rows, "bad": [r for r in rows if not r["ok"]], "at": at,
             "age": age, "stale": age is None or age > STALE_MIN * 60}
-
-
-def backup_status() -> dict:
-    """备份目录里最新一份有多新。只读本机文件，本身不做备份。"""
-    base = Path(os.environ.get("BACKUP_DIR", "/opt/njupt/backup"))
-    if not base.is_dir():
-        return {"error": f"目录不存在：{base}"}
-    now = datetime.now(timezone.utc)
-
-    def newest(pattern: str) -> dict | None:
-        files = [p for p in base.glob(pattern) if p.is_file() and not p.name.endswith(".sha256")]
-        if not files:
-            return None
-        p = max(files, key=lambda x: x.stat().st_mtime)
-        at = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
-        return {"name": p.name, "at": at, "age_days": int((now - at).total_seconds() // 86400)}
-
-    return {"config": newest("config-*.tar.gz"), "dump": newest("pg-njupt*.dump"), "dir": str(base)}
 
 
 def _alerted_recently() -> bool:
