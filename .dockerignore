@@ -13,3 +13,5 @@ web/.env
 web/.env.local
 web/src/generated
 deploy/k8s
+**/__pycache__/
+*.pyc
