@@ -59,7 +59,7 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
         <CardHeader>
           <CardTitle>邮件（SMTP）</CardTitle>
           <CardDescription>
-            这些值写在 config.local.toml（权限 600），保存时保留注释、只写变化的键、写前备份。
+            这些值存在数据库的 app_settings 表；保存后本进程立即生效，其余副本 5 秒内同步。
           </CardDescription>
         </CardHeader>
         <CardContent>

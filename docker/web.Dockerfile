@@ -14,6 +14,9 @@ RUN npx prisma generate \
  && npm run build
 
 FROM node:24-bookworm-slim AS runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl \
+ && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=build /src/.next/standalone ./web

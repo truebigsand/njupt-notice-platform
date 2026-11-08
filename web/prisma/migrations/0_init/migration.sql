@@ -102,6 +102,9 @@ CREATE TABLE "ext_inbox" (
     CONSTRAINT "ext_inbox_pkey" PRIMARY KEY ("id")
 );
 
+-- 部分索引：Prisma schema 表达不了，手写；采集端按未处理消息取件
+CREATE INDEX "ext_inbox_pending_idx" ON "ext_inbox" ("id") WHERE (NOT taken);
+
 -- CreateTable
 CREATE TABLE "gaps" (
     "id" BIGSERIAL NOT NULL,
@@ -283,14 +286,3 @@ ALTER TABLE "item_sources" ADD CONSTRAINT "item_sources_item_id_fkey" FOREIGN KE
 
 -- AddForeignKey
 ALTER TABLE "pushes" ADD CONSTRAINT "pushes_item_id_fkey" FOREIGN KEY ("item_id") REFERENCES "items"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
-
-┌─────────────────────────────────────────────────────────┐
-│  Update available 6.19.3 -> 8.0.0-rc.33                 │
-│                                                         │
-│  This is a major update - please follow the guide at    │
-│  https://pris.ly/d/major-version-upgrade                │
-│                                                         │
-│  Run the following to update                            │
-│    npm i --save-dev prisma@latest                       │
-│    npm i @prisma/client@latest                          │
-└─────────────────────────────────────────────────────────┘

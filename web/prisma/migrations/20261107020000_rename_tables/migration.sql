@@ -40,10 +40,24 @@ ALTER SEQUENCE jobs_id_seq RENAME TO job_queue_id_seq;
 
 -- 4. 主键/唯一约束改名
 ALTER TABLE notice_items RENAME CONSTRAINT items_pkey TO notice_items_pkey;
-ALTER TABLE notice_items RENAME CONSTRAINT items_fingerprint_key TO notice_items_fingerprint_key;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'items_fingerprint_key') THEN
+    ALTER TABLE notice_items RENAME CONSTRAINT items_fingerprint_key TO notice_items_fingerprint_key;
+  ELSE
+    ALTER INDEX items_fingerprint_key RENAME TO notice_items_fingerprint_key;
+  END IF;
+END $$;
 
 ALTER TABLE notice_item_sources RENAME CONSTRAINT item_sources_pkey TO notice_item_sources_pkey;
-ALTER TABLE notice_item_sources RENAME CONSTRAINT item_sources_item_id_message_id_key TO notice_item_sources_item_id_message_id_key;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'item_sources_item_id_message_id_key') THEN
+    ALTER TABLE notice_item_sources RENAME CONSTRAINT item_sources_item_id_message_id_key TO notice_item_sources_item_id_message_id_key;
+  ELSE
+    ALTER INDEX item_sources_item_id_message_id_key RENAME TO notice_item_sources_item_id_message_id_key;
+  END IF;
+END $$;
 ALTER TABLE notice_item_sources RENAME CONSTRAINT item_sources_item_id_fkey TO notice_item_sources_item_id_fkey;
 
 ALTER TABLE notice_item_files RENAME CONSTRAINT item_files_pkey TO notice_item_files_pkey;
@@ -57,7 +71,14 @@ ALTER TABLE notice_pushes RENAME CONSTRAINT pushes_item_id_fkey TO notice_pushes
 ALTER TABLE notice_digest_notes RENAME CONSTRAINT digest_notes_pkey TO notice_digest_notes_pkey;
 
 ALTER TABLE reading_articles RENAME CONSTRAINT readings_pkey TO reading_articles_pkey;
-ALTER TABLE reading_articles RENAME CONSTRAINT readings_url_key TO reading_articles_url_key;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'readings_url_key') THEN
+    ALTER TABLE reading_articles RENAME CONSTRAINT readings_url_key TO reading_articles_url_key;
+  ELSE
+    ALTER INDEX readings_url_key RENAME TO reading_articles_url_key;
+  END IF;
+END $$;
 
 ALTER TABLE reading_sends RENAME CONSTRAINT reading_pushes_pkey TO reading_sends_pkey;
 ALTER TABLE reading_sends RENAME CONSTRAINT reading_pushes_reading_id_fkey TO reading_sends_reading_id_fkey;

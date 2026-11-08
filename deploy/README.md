@@ -65,8 +65,12 @@ kubectl -n njupt create job --from=cronjob/njupt-reading reading-manual
 
 ```bash
 git revert <commit>
-kubectl -n njupt delete -f deploy/k8s/
-git checkout <上一个 commit> -- deploy/k8s/ && kubectl apply -f deploy/k8s/
+# 只回滚工作负载，不删命名空间、不碰 ConfigMap/Secret
+kubectl -n njupt rollout undo deploy/njupt-web
+kubectl -n njupt rollout undo deploy/njupt-worker
+kubectl -n njupt rollout undo deploy/njupt-notifier
 ```
+
+要回到更早的版本就用对应镜像 tag 重新渲染清单；`deploy/apply.sh` 会跳过 `20-secret.example.yaml`，手工 `kubectl apply -f deploy/k8s/` 不会。
 
 数据与配置不动：`app_settings` 表、ConfigMap 留在集群里不影响旧版本代码。
