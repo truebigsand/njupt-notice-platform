@@ -39,7 +39,8 @@ export default async function BoardListPage(props: {
   const status = STATUSES.some((s) => s.key === sp.status) ? (sp.status as string) : "new"
   const group = Number(sp.group ?? 0) || 0
   const q = (sp.q ?? "").trim()
-  const sort = sp.sort ?? "due"
+  // 只有待办按截止时间排；其他状态按入库时间，选「最早入库」时反过来
+  const sort = status === "new" ? (sp.sort ?? "due") : sp.sort === "old" ? "old" : "new"
 
   const where = [Prisma.sql`NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled)`, Prisma.sql`i.status = ${status}`]
   if (group) where.push(Prisma.sql`i.group_id = ${group}`)
@@ -48,7 +49,11 @@ export default async function BoardListPage(props: {
     where.push(Prisma.sql`(i.title ILIKE ${like} OR i.detail ILIKE ${like} OR i.snapshot ILIKE ${like})`)
   }
   const order =
-    sort === "new" ? Prisma.sql`i.created_at DESC` : sort === "old" ? Prisma.sql`i.created_at ASC` : Prisma.sql`i.due_at ASC NULLS LAST, i.created_at DESC`
+    sort === "old"
+      ? Prisma.sql`i.created_at ASC`
+      : sort === "new"
+        ? Prisma.sql`i.created_at DESC`
+        : Prisma.sql`i.due_at ASC NULLS LAST, i.created_at DESC`
 
   const [items, groups, counts, job] = await Promise.all([
     db.$queryRaw<Item[]>`
@@ -87,7 +92,7 @@ export default async function BoardListPage(props: {
         {STATUSES.map((s) => (
           <Button
             key={s.key}
-            render={<Link href={link({ status: s.key })} />}
+            render={<Link href={link({ status: s.key })} prefetch={false} />}
             variant={s.key === status ? "default" : "outline"}
             size="sm"
             className="tabular-nums"
@@ -117,7 +122,7 @@ export default async function BoardListPage(props: {
           defaultValue={sort}
           className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          <option value="due">按截止时间</option>
+          {status === "new" ? <option value="due">按截止时间</option> : null}
           <option value="new">最新入库</option>
           <option value="old">最早入库</option>
         </select>
@@ -137,7 +142,7 @@ export default async function BoardListPage(props: {
         ) : (
           items.map((item) => (
             <article key={String(item.id)} className="space-y-2 rounded-lg border bg-card px-4 py-3.5">
-              <Link href={`/item/${item.id}`} className="block text-base leading-snug font-medium text-primary hover:underline">
+              <Link href={`/item/${item.id}`} prefetch={false} className="block text-base leading-snug font-medium text-primary hover:underline">
                 {item.title}
               </Link>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] leading-normal text-muted-foreground">
