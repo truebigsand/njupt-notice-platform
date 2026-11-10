@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from datetime import datetime, timezone
 
 from . import db
@@ -56,23 +57,17 @@ def guard_once() -> dict:
         return {"action": "error", "note": f"{type(e).__name__}: {e}"}
 
 
-async def guard() -> None:
-    while True:
-        await asyncio.sleep(STALE_MIN * 60 // 3)
-        await asyncio.to_thread(guard_once)
-
-
 def _main() -> None:
     import argparse
     import json
 
-    parser = argparse.ArgumentParser(description="监测：探活上报中断时补发告警（timer 用 --once）")
+    parser = argparse.ArgumentParser(description="监测：探活上报中断时补发告警（定时任务用 --once）")
     parser.add_argument("--once", action="store_true", help="只跑一轮并打印结果")
     args = parser.parse_args()
 
     if not args.once:
-        asyncio.run(guard())
-        return
+        print("只支持 --once：定时任务每轮跑一次，常驻模式已废弃", file=sys.stderr)
+        raise SystemExit(2)
     print(json.dumps(guard_once(), ensure_ascii=False, default=str))
 
 

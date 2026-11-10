@@ -7,11 +7,15 @@ import urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from . import db
+from . import config, db
 from .config import CFG
 
 TZ = ZoneInfo("Asia/Shanghai")
-BOARD = CFG["notify"].get("board_url") or "http://127.0.0.1:8098"
+def _cfg(name: str, default):
+    return (CFG.get("notify") or {}).get(name, default)
+
+
+BOARD = _cfg("board_url", "") or "http://127.0.0.1:8098"
 CONSOLE = os.environ.get("CONSOLE_URL", "http://127.0.0.1:8100").rstrip("/")
 CONSOLE_TOKEN = os.environ.get("CONSOLE_TOKEN", "")
 
@@ -32,7 +36,7 @@ def _result(res: dict, channel: str) -> tuple[bool, str]:
 
 async def push_qq(text: str) -> tuple[bool, str]:
     payload = {"subject": "通知平台", "text": text, "qq": True, "kind": "notice"}
-    uin = CFG["notify"].get("push_target_uin")
+    uin = _cfg("push_target_uin", None)
     if uin:
         payload["uin"] = uin
     try:
@@ -100,8 +104,8 @@ def _left_text(hours: float) -> str:
 
 async def due_reminders(conn) -> None:
     """按 72/24/2 小时三档提醒；24 与 2 同时发邮件。"""
-    offsets = CFG["notify"]["due_offsets_hours"]
-    mail_offsets = CFG["notify"]["mail_due_offsets_hours"]
+    offsets = _cfg("due_offsets_hours", [72, 24, 2])
+    mail_offsets = _cfg("mail_due_offsets_hours", [24, 2])
     with conn.cursor() as cur:
         cur.execute(
             """SELECT id, title, topic, due_at, group_name, group_id, detail
@@ -143,7 +147,7 @@ async def due_reminders(conn) -> None:
 
 async def digest(conn) -> None:
     """每日摘要：当天新抽出的事项 + 其余动态。"""
-    at = CFG["notify"]["digest_at"]
+    at = _cfg("digest_at", "21:00")
     now = datetime.now(TZ)
     hh, mm = (int(x) for x in at.split(":"))
     today = now.date()
@@ -203,6 +207,17 @@ async def expire(conn) -> None:
                   OR state = 'running' AND coalesce(started_at, created_at) < now() - interval '30 minutes'"""
         )
         cur.execute("DELETE FROM job_queue WHERE created_at < now() - interval '30 days'")
+        # 事项保留期：按 config 的 retention.items_months 清理已完成/已忽略的旧条目
+        months = int((CFG.get("retention") or {}).get("items_months") or 0)
+        if months > 0:
+            cur.execute(
+                """DELETE FROM notice_items
+                   WHERE status IN ('done', 'ignored')
+                     AND coalesce(updated_at, created_at) < now() - make_interval(months => %s)""",
+                (months,),
+            )
+            if cur.rowcount:
+                print(f"[expire] 清理 {cur.rowcount} 条过期事项", flush=True)
         # 事件表只留三个月：采集端断线的同一条告警能刷上百行，不清理会一直涨
         cur.execute("DELETE FROM system_events WHERE ts < now() - interval '90 days'")
         if cur.rowcount:
@@ -272,6 +287,7 @@ async def check_push(conn) -> None:
 
 async def scheduler(conn) -> None:
     """走一遍：心跳、采集端检查、过期处理、到期提醒、小时合并、每日摘要。"""
+    await asyncio.to_thread(config.reload_settings)  # 控制台改过的值本轮生效
     db.beat(conn, 2, "通知调度", None, True)
     await check_collector(conn)
     await check_push(conn)
