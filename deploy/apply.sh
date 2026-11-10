@@ -6,6 +6,7 @@ TAG=${1:?usage: apply.sh <tag>}
 K=/var/lib/rancher/k3s/bin/k3s
 
 cd "$(dirname "$0")/.."
+. deploy/kubeconfig.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

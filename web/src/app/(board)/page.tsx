@@ -8,7 +8,6 @@ import { statusTone } from "@/lib/status"
 import { JobWatcher } from "@/components/job-watcher"
 import { db } from "@/lib/db"
 import { fmt, fmtMonthDay, secondsSince } from "@/lib/format"
-import { Prisma } from "@/generated/prisma"
 
 export const instant = false
 
@@ -42,23 +41,33 @@ export default async function BoardListPage(props: {
   // 只有待办按截止时间排；其他状态按入库时间，选「最早入库」时反过来
   const sort = status === "new" ? (sp.sort ?? "due") : sp.sort === "old" ? "old" : "new"
 
-  const where = [Prisma.sql`NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled)`, Prisma.sql`i.status = ${status}`]
-  if (group) where.push(Prisma.sql`i.group_id = ${group}`)
-  if (q) {
-    const like = `%${q}%`
-    where.push(Prisma.sql`(i.title ILIKE ${like} OR i.detail ILIKE ${like} OR i.snapshot ILIKE ${like})`)
+  // 用字符串拼 SQL + 参数数组：Prisma.sql 片段在 Next 打包分块后会丢类型，
+  // 被当成 jsonb 绑定参数传下去（WHERE $1 / ORDER BY $2），这里不依赖它。
+  const conds = ["NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled)", "i.status = $1"]
+  const params: unknown[] = [status]
+  if (group) {
+    params.push(group)
+    conds.push(`i.group_id = $${params.length}`)
   }
+  if (q) {
+    params.push(`%${q}%`)
+    const n = params.length
+    conds.push(`(i.title ILIKE $${n} OR i.detail ILIKE $${n} OR i.snapshot ILIKE $${n})`)
+  }
+  // 排序方向是固定白名单，不经用户输入
   const order =
     sort === "old"
-      ? Prisma.sql`i.created_at ASC`
+      ? "i.created_at ASC"
       : sort === "new"
-        ? Prisma.sql`i.created_at DESC`
-        : Prisma.sql`i.due_at ASC NULLS LAST, i.created_at DESC`
+        ? "i.created_at DESC"
+        : "i.due_at ASC NULLS LAST, i.created_at DESC"
 
   const [items, groups, counts, job, latest] = await Promise.all([
-    db.$queryRaw<Item[]>`
-      SELECT i.id, i.title, i.detail, i.status, i.group_id, i.group_name, i.sender_name, i.due_at, i.created_at
-      FROM notice_items i WHERE ${Prisma.join(where, " AND ")} ORDER BY ${order}, i.id DESC LIMIT 500`,
+    db.$queryRawUnsafe<Item[]>(
+      `SELECT i.id, i.title, i.detail, i.status, i.group_id, i.group_name, i.sender_name, i.due_at, i.created_at
+       FROM notice_items i WHERE ${conds.join(" AND ")} ORDER BY ${order}, i.id DESC LIMIT 500`,
+      ...params,
+    ),
     db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }], select: { id: true, name: true } }),
     db.$queryRaw<Array<{ status: string; n: bigint }>>`
       SELECT i.status, count(*) AS n FROM notice_items i
