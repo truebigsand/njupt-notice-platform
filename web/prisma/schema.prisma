@@ -236,6 +236,8 @@ model llm_usage {
   id            BigInt   @id @default(autoincrement())
   ts            DateTime @default(now()) @db.Timestamptz(6)
   model         String   @default("")
+  /// flush = 常规抽取，history = 历史回溯，item = 重新分析
+  kind          String   @default("flush")
   prompt_tokens Int      @default(0)
   output_tokens Int      @default(0)
   messages_in   Int      @default(0)

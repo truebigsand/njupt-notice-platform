@@ -12,6 +12,7 @@ web/config
 web/.env
 web/.env.local
 web/src/generated
+web/tsconfig.tsbuildinfo
 deploy/k8s
 **/__pycache__/
 *.pyc
