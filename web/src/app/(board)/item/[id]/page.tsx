@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { connection } from "next/server"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -24,6 +25,7 @@ export default async function ItemPage(props: {
   const { job: jobParam } = await props.searchParams
   if (!/^\d+$/.test(id)) notFound()
   const itemId = BigInt(id)
+  await connection() // 会话要读 cookie，先声明动态，别让预渲染去碰随机数
 
   const [item, sources, files, pushes, job, session] = await Promise.all([
     db.items.findUnique({ where: { id: itemId } }),

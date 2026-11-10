@@ -1,3 +1,5 @@
+import { connection } from "next/server"
+
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -17,6 +19,7 @@ export default async function GroupsPage(props: {
   searchParams: Promise<{ msg?: string; job?: string }>
 }) {
   const { msg, job: jobParam } = await props.searchParams
+  await connection() // 会话要读 cookie，先声明动态，别让预渲染去碰随机数
   const [groups, counts, job, session] = await Promise.all([
     db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }] }),
     db.$queryRaw<Array<{ group_id: bigint; n: bigint }>>`
