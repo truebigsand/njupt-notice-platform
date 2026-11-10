@@ -82,12 +82,8 @@ export async function ready(fresh = false): Promise<void> {
 
 setInterval(() => void load(), 5000).unref()
 
-export function effectiveConfig(): Rec {
-  return merged()
-}
-
 export function section(name: string): Rec {
-  const value = effectiveConfig()[name]
+  const value = merged()[name]
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Rec) : {}
 }
 

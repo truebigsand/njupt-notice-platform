@@ -5,13 +5,14 @@ import { redirect } from "next/navigation"
 
 import { requireUser } from "@/lib/guard"
 import { db } from "@/lib/db"
-import { submitJob } from "@/lib/notice"
+import { STATUSES, submitJob } from "@/lib/notice"
 
 export async function setStatus(formData: FormData) {
   await requireUser()
   const id = Number(formData.get("item_id"))
   const status = String(formData.get("status"))
-  if (!Number.isFinite(id) || !status) redirect("/")
+  const ok = STATUSES.some((s) => s.key === status)
+  if (!Number.isFinite(id) || !ok) redirect("/")
   await db.items.update({ where: { id: BigInt(id) }, data: { status, updated_at: new Date() } })
   revalidatePath(`/item/${id}`)
   revalidatePath("/")

@@ -1,11 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { notify } from "@/lib/channels"
-
-function authorized(request: Request): boolean {
-  const token = process.env.INTERNAL_TOKEN ?? ""
-  return Boolean(token) && request.headers.get("x-internal-token") === token
-}
+import { internalAuthorized } from "@/lib/internal"
 
 type Payload = {
   subject?: string
@@ -18,7 +14,7 @@ type Payload = {
 }
 
 export async function POST(request: Request) {
-  if (!authorized(request)) {
+  if (!internalAuthorized(request)) {
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 })
   }
 

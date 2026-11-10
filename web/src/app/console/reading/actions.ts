@@ -10,6 +10,9 @@ import { submitJob } from "@/lib/notice"
 export async function saveReading(formData: FormData) {
   await requireUser()
   const sendAt = String(formData.get("send_at") ?? "18:30").trim() || "18:30"
+  if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(sendAt)) {
+    redirect(`/console/reading?msg=${encodeURIComponent("发送时间要写成 HH:MM，例如 18:30")}`)
+  }
   const sections = String(formData.get("sections") ?? "").trim()
   const out = await saveLocal({ "reading.send_at": sendAt, "reading.sections": sections })
   revalidatePath("/console/reading")

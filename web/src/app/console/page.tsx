@@ -34,7 +34,11 @@ export default async function ConsoleOverviewPage() {
       SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM collector_gaps
       WHERE detected_at > now() - interval '24 hours'`,
     db.items.count({ where: { status: "new" } }).catch(() => null),
-    db.reading_pushes.findMany({ orderBy: { sent_at: "desc" }, take: 5, include: { readings: true } }),
+    db.reading_pushes.findMany({
+      orderBy: { sent_at: "desc" },
+      take: 5,
+      include: { readings: { select: { title: true, url: true } } },
+    }),
     db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 1 }),
     db.events.findMany({ orderBy: { ts: "desc" }, take: 5 }),
   ])

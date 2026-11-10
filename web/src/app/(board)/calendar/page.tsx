@@ -9,9 +9,15 @@ export const instant = false
 type Row = { id: bigint; title: string; due_at: Date; group_name: string; status: string }
 
 const WEEK = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+const DAY_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" })
 
 function dayKey(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(date)
+  return DAY_FMT.format(date)
+}
+
+/** 当天正午（北京时间）取星期，避开午夜换算把日子挪一天。 */
+function weekdayOf(key: string): string {
+  return WEEK[(new Date(`${key}T12:00:00+08:00`).getUTCDay() + 6) % 7]
 }
 
 export default async function CalendarPage() {
@@ -44,7 +50,7 @@ export default async function CalendarPage() {
           [...days.entries()].map(([key, list]) => {
             const dayMs = new Date(`${key}T00:00:00+08:00`).getTime()
             const delta = Math.round((dayMs - todayMs) / 86_400_000)
-            const weekday = WEEK[(new Date(`${key}T00:00:00+08:00`).getUTCDay() + 6) % 7]
+            const weekday = weekdayOf(key)
             const rel = delta === 0 ? "今天" : delta === 1 ? "明天" : delta > 0 ? `${delta} 天后` : `已过 ${-delta} 天`
             return (
               <section key={key} className="space-y-2">

@@ -55,7 +55,3 @@ export function secondsSince(value: Date | null | undefined): number | null {
   if (!value) return null
   return Math.max(0, Math.floor((Date.now() - value.getTime()) / 1000))
 }
-
-export function snippet(text: string, n = 90): string {
-  return text.length > n ? `${text.slice(0, n)}…` : text
-}

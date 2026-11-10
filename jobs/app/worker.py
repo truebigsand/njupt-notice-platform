@@ -13,13 +13,14 @@ import time
 from . import config, db, reading
 
 POLL_SECONDS = 2
+CURRENT = ""  # 正在执行的任务，写进心跳备注；空表示空闲
 
 
 def _claim():
     """原子领取一条排队任务；没有就返回 None。"""
     with db.connect() as conn, conn.cursor() as cur:
         cur.execute(
-            """UPDATE job_queue SET state = 'running'
+            """UPDATE job_queue SET state = 'running', started_at = now()
                WHERE id = (
                  SELECT id FROM job_queue WHERE state = 'queued' AND target = 'worker'
                  ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -32,9 +33,16 @@ def _claim():
 def _finish(jid: int, state: str, result: dict) -> None:
     with db.connect() as conn, conn.cursor() as cur:
         cur.execute(
-            "UPDATE job_queue SET state = %s, result = %s, finished_at = now() WHERE id = %s",
+            """UPDATE job_queue SET state = %s, result = %s, finished_at = now()
+               WHERE id = %s AND state = 'running'""",
             (state, json.dumps(result, ensure_ascii=False), jid),
         )
+
+
+def _beat() -> None:
+    """让控制台看得出 worker 还活着、卡在哪个任务上。"""
+    with db.connect() as conn:
+        db.beat(conn, 3, "任务 worker", note=CURRENT)
 
 
 async def _run(kind: str, arg: str) -> dict:
@@ -56,8 +64,13 @@ async def _run(kind: str, arg: str) -> dict:
 
 
 def main() -> None:
+    global CURRENT
     print("[worker] 就绪", flush=True)
     while True:
+        try:
+            _beat()
+        except Exception as e:
+            print(f"[worker] 心跳失败 {type(e).__name__}: {e}", flush=True)
         try:
             row = _claim()
         except Exception as e:
@@ -68,6 +81,7 @@ def main() -> None:
             time.sleep(POLL_SECONDS)
             continue
         jid, kind, arg = int(row["id"]), row["kind"], row["arg"] or ""
+        CURRENT = f"#{jid} {kind}"
         print(f"[worker] 开始 #{jid} {kind} {arg}".rstrip(), flush=True)
         try:
             config.reload_settings()   # 控制台改过读报板块等设置，执行前重读一次
@@ -76,8 +90,12 @@ def main() -> None:
             _finish(jid, state, result)
         except Exception as e:
             detail = f"{type(e).__name__}: {e}"
-            _finish(jid, "failed", {"ok": False, "note": detail})
+            try:
+                _finish(jid, "failed", {"ok": False, "note": detail})
+            except Exception as e2:
+                print(f"[worker] 写回失败 #{jid}：{type(e2).__name__}: {e2}", flush=True)
             result = {"ok": False, "note": detail}
+        CURRENT = ""
         print(f"[worker] 结束 #{jid} {result}", flush=True)
 
 

@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 
 TAG=$(git rev-parse --short HEAD)
 if [ -n "$(git status --porcelain)" ]; then
-  echo "warning: 工作区有未提交改动，镜像标签仍是 $TAG"
+  echo "error: 工作区有未提交改动，镜像内容会与标签 $TAG 不一致，先提交再发布" >&2
+  exit 1
 fi
 
 tar -czf - \

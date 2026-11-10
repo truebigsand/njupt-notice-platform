@@ -21,8 +21,15 @@ spec:
         app.kubernetes.io/part-of: njupt
     spec:
       automountServiceAccountToken: false
-      nodeSelector:
-        kubernetes.io/hostname: node-b
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: ["node-b"]
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000

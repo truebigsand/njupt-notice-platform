@@ -22,14 +22,27 @@ export default async function ItemPage(props: {
 }) {
   const { id } = await props.params
   const { job: jobParam } = await props.searchParams
-  const itemId = Number(id)
-  if (!Number.isFinite(itemId)) notFound()
+  if (!/^\d+$/.test(id)) notFound()
+  const itemId = BigInt(id)
 
   const [item, sources, files, pushes, job, session] = await Promise.all([
-    db.items.findUnique({ where: { id: BigInt(itemId) } }),
-    db.item_sources.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { message_time: "asc" } }),
-    db.item_files.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { id: "asc" } }),
-    db.pushes.findMany({ where: { item_id: BigInt(itemId) }, orderBy: { sent_at: "desc" } }),
+    db.items.findUnique({ where: { id: itemId } }),
+    // 只取页面用得到的列：snapshot 是整条消息原文，附件正文是 bytea
+    db.item_sources.findMany({
+      where: { item_id: itemId },
+      orderBy: { message_time: "asc" },
+      select: { id: true, group_id: true, group_name: true, sender_name: true, message_time: true, message_id: true },
+    }),
+    db.item_files.findMany({
+      where: { item_id: itemId },
+      orderBy: { id: "asc" },
+      select: { id: true, name: true, size: true, summary: true },
+    }),
+    db.pushes.findMany({
+      where: { item_id: itemId },
+      orderBy: { sent_at: "desc" },
+      select: { id: true, channel: true, kind: true, ok: true, sent_at: true },
+    }),
     jobOf(jobParam),
     auth(),
   ])
@@ -51,7 +64,7 @@ export default async function ItemPage(props: {
         </div>
         {canWrite ? (
           <form action={reanalyze}>
-            <input type="hidden" name="item_id" value={itemId} />
+            <input type="hidden" name="item_id" value={String(itemId)} />
             <Button type="submit" variant="outline" size="sm">
               重新分析
             </Button>
@@ -69,7 +82,7 @@ export default async function ItemPage(props: {
         <div className="flex flex-wrap gap-2">
           {STATUSES.filter((s) => s.key !== item.status).map((s) => (
             <form key={s.key} action={setStatus}>
-              <input type="hidden" name="item_id" value={itemId} />
+              <input type="hidden" name="item_id" value={String(itemId)} />
               <input type="hidden" name="status" value={s.key} />
               <Button type="submit" variant="outline" size="sm" className={statusButtonTone(s.key)}>
                 标为{s.label}
@@ -142,38 +155,42 @@ export default async function ItemPage(props: {
         </Card>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>附件（{files.length}）</CardTitle>
-        </CardHeader>
-        <CardContent className="text-sm">
-          {files.length === 0 ? (
-            <p className="text-muted-foreground">无附件。</p>
-          ) : (
-            <ul className="space-y-1">
-              {files.map((file) => (
-                <li key={String(file.id)} className="flex items-center justify-between gap-3">
-                  <a className="text-primary hover:underline" href={`/attachment/${file.id}`}>
-                    {file.name}
-                  </a>
-                  <span className="text-xs text-muted-foreground">
-                    {Math.round(file.size / 1024)} KB · {file.summary}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      {canWrite ? (
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle>附件（{files.length}）</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm">
+              {files.length === 0 ? (
+                <p className="text-muted-foreground">无附件。</p>
+              ) : (
+                <ul className="space-y-1">
+                  {files.map((file) => (
+                    <li key={String(file.id)} className="flex items-center justify-between gap-3">
+                      <a className="text-primary hover:underline" href={`/attachment/${file.id}`}>
+                        {file.name}
+                      </a>
+                      <span className="text-xs text-muted-foreground">
+                        {Math.round(file.size / 1024)} KB · {file.summary}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>原文</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <pre className="whitespace-pre-wrap break-words text-sm">{item.snapshot}</pre>
-        </CardContent>
-      </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>原文</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <pre className="whitespace-pre-wrap break-words text-sm">{item.snapshot}</pre>
+            </CardContent>
+          </Card>
+        </>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -196,7 +213,7 @@ export default async function ItemPage(props: {
                   <TableCell>{row.channel}</TableCell>
                   <TableCell>{row.kind}</TableCell>
                   <TableCell>
-                    <Badge variant={row.ok ? "secondary" : "destructive"} title={row.note}>
+                    <Badge variant={row.ok ? "secondary" : "destructive"}>
                       {row.ok ? "成功" : "失败"}
                     </Badge>
                   </TableCell>

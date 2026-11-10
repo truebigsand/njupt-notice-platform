@@ -93,7 +93,7 @@ spec:
         - name: backup
           hostPath:
             path: /var/backups/pg
-            type: Directory
+            type: DirectoryOrCreate
         - name: tmp
           emptyDir:
             sizeLimit: 128Mi
@@ -109,6 +109,24 @@ spec:
   type: ClusterIP
   # 每台节点上的 gateway 只打本节点的 web，避免 node-b 失联后死端点还在
   internalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: njupt-web
+  ports:
+    - name: http
+      port: 8100
+      targetPort: 8100
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: njupt-web-internal
+  namespace: njupt
+  labels:
+    app.kubernetes.io/part-of: njupt
+spec:
+  type: ClusterIP
+  # 集群内调用（notifier、worker）用这个：跨节点也能打到，滚动发布会有一段单副本
+  internalTrafficPolicy: Cluster
   selector:
     app.kubernetes.io/name: njupt-web
   ports:

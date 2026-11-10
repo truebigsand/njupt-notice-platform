@@ -13,13 +13,16 @@ export type StatusKey = (typeof STATUSES)[number]["key"]
 
 /** 停用群的事项不进列表。条件直接写进各页 SQL：跨模块传 Prisma.sql 片段在打包后会丢类型。 */
 
-/** 把任务排进队列后立刻返回，不等执行结果。 */
+/** 把任务排进队列后立刻返回，不等执行结果。插入与通知在一条语句里，不会只写一半。 */
 export async function submitJob(kind: string, arg = "", target = "collector"): Promise<number> {
   const rows = await db.$queryRaw<Array<{ id: bigint }>>`
-    INSERT INTO job_queue (kind, arg, target, state) VALUES (${kind}, ${arg}, ${target}, 'queued') RETURNING id`
-  const id = rows[0].id
-  await db.$executeRaw`SELECT pg_notify(${JOB_CHANNEL}, ${String(id)})`
-  return Number(id)
+    WITH j AS (
+      INSERT INTO job_queue (kind, arg, target, state) VALUES (${kind}, ${arg}, ${target}, 'queued') RETURNING id
+    ), n AS (
+      SELECT pg_notify(${JOB_CHANNEL}, (SELECT id::text FROM j)) AS sent
+    )
+    SELECT id FROM j`
+  return Number(rows[0].id)
 }
 
 

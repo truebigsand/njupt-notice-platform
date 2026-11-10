@@ -8,8 +8,8 @@ export async function GET(_request: Request, ctx: { params: Promise<{ jid: strin
   if (!session?.user) return NextResponse.json({ error: "未登录" }, { status: 401 })
 
   const { jid } = await ctx.params
+  if (!/^\d+$/.test(jid)) return NextResponse.json({ error: "任务不存在" }, { status: 404 })
   const id = Number(jid)
-  if (!Number.isFinite(id)) return NextResponse.json({ error: "任务不存在" }, { status: 404 })
 
   const row = await jobState(id)
   if (!row) return NextResponse.json({ error: "任务不存在" }, { status: 404 })

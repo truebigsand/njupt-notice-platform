@@ -22,7 +22,7 @@ export default async function ReadingPage(props: { searchParams: Promise<{ msg?:
   const pushes = await db.reading_pushes.findMany({
     orderBy: { sent_at: "desc" },
     take: 12,
-    include: { readings: true },
+    include: { readings: { select: { title: true, url: true } } },
   })
 
   return (

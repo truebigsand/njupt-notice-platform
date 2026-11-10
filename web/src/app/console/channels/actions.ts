@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
 import { db } from "@/lib/db"
-import { nameFor, notify } from "@/lib/channels"
-import { editable, ready, saveLocal } from "@/lib/config"
+import { notify } from "@/lib/channels"
+import { saveLocal } from "@/lib/config"
 import { requireUser } from "@/lib/guard"
 
 const CHANNEL_KEYS = [
@@ -67,10 +67,4 @@ export async function testChannel(formData: FormData) {
 
   revalidatePath("/console/channels")
   redirect(`/console/channels?msg=${encodeURIComponent(parts.join("；"))}`)
-}
-
-export async function currentChannelNames() {
-  await ready()
-  const conf = editable()
-  return { fromName: nameFor("console"), keys: Object.keys(conf) }
 }

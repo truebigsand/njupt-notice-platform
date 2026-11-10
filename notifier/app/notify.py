@@ -75,7 +75,8 @@ async def hourly(conn) -> None:
     """新事项按小时合并成一条私聊推送。"""
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT * FROM notice_items i
+            """SELECT i.id, i.title, i.topic, i.due_at, i.group_name, i.group_id, i.detail
+               FROM notice_items i
                WHERE i.status = 'new' AND i.created_at > now() - interval '7 days'
                  AND NOT EXISTS (SELECT 1 FROM notice_pushes p WHERE p.item_id = i.id AND p.kind = 'new' AND p.ok)
                ORDER BY i.due_at NULLS LAST, i.id LIMIT 20"""
@@ -103,7 +104,8 @@ async def due_reminders(conn) -> None:
     mail_offsets = CFG["notify"]["mail_due_offsets_hours"]
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT * FROM notice_items WHERE status = 'new' AND due_at IS NOT NULL
+            """SELECT id, title, topic, due_at, group_name, group_id, detail
+               FROM notice_items WHERE status = 'new' AND due_at IS NOT NULL
                AND due_at BETWEEN now() AND now() + interval '80 hours' ORDER BY due_at"""
         )
         rows = cur.fetchall()
@@ -118,11 +120,13 @@ async def due_reminders(conn) -> None:
             continue
         kind = f"due{off}"
         with conn.cursor() as cur:
-            # 发失败过的可以重试，但同一档 30 分钟内不反复试
+            # 只看这次截止时间之后发出的记录：改期后要能重新提醒；
+            # 发失败过的可以重试，同一档 30 分钟内不反复试
             cur.execute(
                 """SELECT 1 FROM notice_pushes WHERE item_id = %s AND kind = %s
+                     AND sent_at >= coalesce(%s, '-infinity'::timestamptz)
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
-                (it["id"], kind),
+                (it["id"], kind, it["due_at"]),
             )
             if cur.fetchone():
                 continue
@@ -146,16 +150,17 @@ async def digest(conn) -> None:
     if (now.hour, now.minute) < (hh, mm):
         return
     with conn.cursor() as cur:
-        cur.execute("SELECT 1 FROM notice_pushes WHERE kind = 'digest' AND sent_at::date = %s LIMIT 1", (today,))
+        cur.execute("SELECT 1 FROM notice_pushes WHERE kind = 'digest' AND ok AND sent_at::date = %s LIMIT 1", (today,))
         if cur.fetchone():
             return
         cur.execute(
-            """SELECT * FROM notice_items WHERE status = 'new' AND created_at::date = %s
+            """SELECT id, title, topic, due_at, group_name, group_id, detail
+               FROM notice_items WHERE status = 'new' AND created_at::date = %s
                ORDER BY due_at NULLS LAST, id""",
             (today,),
         )
         items = cur.fetchall()
-        cur.execute("SELECT * FROM notice_digest_notes WHERE day = %s ORDER BY ts", (today,))
+        cur.execute("SELECT day, group_name, note, ts FROM notice_digest_notes WHERE day = %s ORDER BY ts", (today,))
         notes = cur.fetchall()
         cur.execute(
             "SELECT group_id, sum(missing) AS n FROM collector_gaps WHERE detected_at::date = %s GROUP BY group_id ORDER BY 1",
@@ -191,12 +196,17 @@ async def expire(conn) -> None:
         cur.execute("UPDATE notice_items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()")
         if cur.rowcount:
             print(f"[expire] {cur.rowcount} 条已过期", flush=True)
-        # 采集端或 worker 没接住的任务，超时判失败，免得页面一直等
+        # 采集端或 worker 没接住的任务，超时判失败；已开始的看 started_at，没开始的看 created_at
         cur.execute(
             """UPDATE job_queue SET state = 'failed', result = '没有被执行（执行方可能不在线）', finished_at = now()
-               WHERE state IN ('queued', 'running') AND created_at < now() - interval '10 minutes'"""
+               WHERE state = 'queued' AND created_at < now() - interval '10 minutes'
+                  OR state = 'running' AND coalesce(started_at, created_at) < now() - interval '30 minutes'"""
         )
         cur.execute("DELETE FROM job_queue WHERE created_at < now() - interval '30 days'")
+        # 事件表只留三个月：采集端断线的同一条告警能刷上百行，不清理会一直涨
+        cur.execute("DELETE FROM system_events WHERE ts < now() - interval '90 days'")
+        if cur.rowcount:
+            print(f"[expire] 清理 {cur.rowcount} 条过期事件", flush=True)
 
 
 async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60) -> None:
@@ -243,10 +253,28 @@ async def check_collector(conn) -> None:
             )
 
 
+async def check_push(conn) -> None:
+    """推送出口连不上时告警：QQ 转发或邮件整条链路挂了不会自己说出来。"""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT count(*) AS n, count(*) FILTER (WHERE NOT ok) AS bad
+               FROM notice_pushes WHERE sent_at > now() - interval '1 hour'"""
+        )
+        row = cur.fetchone()
+    if not row or not row["n"] or row["bad"] < 2 or row["bad"] < row["n"]:
+        return
+    await alert(
+        conn, "push-failing", "通知发不出去",
+        f"最近一小时 {row['n']} 次推送全部失败（QQ 或邮件）。\n"
+        "检查笔记本到 node-a 的 3001 转发是否还在，以及邮件的 SMTP 配置。",
+    )
+
+
 async def scheduler(conn) -> None:
     """走一遍：心跳、采集端检查、过期处理、到期提醒、小时合并、每日摘要。"""
     db.beat(conn, 2, "通知调度", None, True)
     await check_collector(conn)
+    await check_push(conn)
     await expire(conn)
     await due_reminders(conn)
     await hourly(conn)

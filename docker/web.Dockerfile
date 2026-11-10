@@ -19,10 +19,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY --from=build /src/.next/standalone ./web
-COPY --from=build /src/.next/static ./web/.next/static
-COPY --from=build /src/public ./web/public
-RUN chown -R node:node /app/web
+COPY --chown=node:node --from=build /src/.next/standalone ./web
+COPY --chown=node:node --from=build /src/.next/static ./web/.next/static
+COPY --chown=node:node --from=build /src/public ./web/public
 
 ENV NODE_ENV=production \
     PORT=8100 \

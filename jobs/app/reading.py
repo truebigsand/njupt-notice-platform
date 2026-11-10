@@ -11,18 +11,23 @@ from __future__ import annotations
 
 import asyncio
 import html as html_mod
+import json
+import os
 import random
 import re
+import urllib.request
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from zoneinfo import ZoneInfo
 
 import httpx
 
-from . import channels, db
+from . import db
 from .config import CFG
 
 TZ = ZoneInfo("Asia/Shanghai")
+CONSOLE = os.environ.get("CONSOLE_URL", "http://127.0.0.1:8100").rstrip("/")
+CONSOLE_TOKEN = os.environ.get("CONSOLE_TOKEN", "")
 BASE = "https://www.chinadaily.com.cn"
 SECTIONS = {"culture": "文化", "opinion": "观点"}
 UA = {"User-Agent": "Mozilla/5.0 (compatible; njupt-console/0.1; +https://console.example.com)"}
@@ -219,27 +224,30 @@ def pushed_urls(conn) -> set[str]:
 
 async def pick(conn, client: httpx.AsyncClient, *, exclude: set[str] | None = None,
                log: bool = True) -> dict | None:
-    """挑一篇未推过的文章；当天优先，池内随机。"""
+    """挑一篇未推过的文章；当天优先，池内随机。并发抓取，够数就停。"""
     done = pushed_urls(conn) | (exclude or set())
     today = datetime.now(TZ).date()
     fresh: list[dict] = []
     old: list[dict] = []
     skipped: list[str] = []
     secs = sections() or ["culture"]
-    per_section = max(8, MAX_FETCH // len(secs))     # 每个板块各自一份预算
+    per_section = max(5, MAX_FETCH // len(secs))     # 每个板块各自一份预算
+    limiter = asyncio.Semaphore(4)
+
+    async def one(url: str, section: str) -> dict | None:
+        async with limiter:
+            try:
+                return await fetch_article(client, url, section)
+            except Exception:
+                return None
+
     for section in secs:
         links = await list_links(client, section)
-        tried = 0
-        for url in links:
-            if tried >= per_section:
-                break
-            if url in done:
+        todo = [u for u in links if u not in done][:per_section]
+        for art in await asyncio.gather(*(one(u, section) for u in todo)):
+            if art is None:
                 continue
-            tried += 1
-            try:
-                art = await fetch_article(client, url, section)
-            except Exception:
-                continue
+            url = art["url"]
             if art["incomplete"]:               # 抽残的宁可跳过，也不静默入库发送
                 if log:
                     db.event("warn", "reading", f"跳过疑似残篇 {url}：{art['note']}")
@@ -262,14 +270,21 @@ def subject_of(art: dict) -> str:
     return f"[China Daily] {day} · {SECTIONS.get(art['section'], art['section'])} · {art['title']}"
 
 
+def _http_url(value: str) -> str:
+    """只放行 http(s)：标题/图片/链接都来自被抓页面或用户输入，不能直接拼进 HTML。"""
+    v = (value or "").strip()
+    return v if re.match(r"^https?://", v, re.I) else ""
+
+
 def render(art: dict) -> tuple[str, str]:
     """返回 (纯文本, HTML)。"""
-    link = art["url"]
+    link = _http_url(art["url"])
     text = f"{art['title']}\n\n{art['body']}\n\n原文：{link}\n"
-    img = f'<p><img src="{art["image_url"]}" alt="" style="max-width:100%"></p>' if art["image_url"] else ""
+    image = _http_url(art.get("image_url") or "")
+    img = f'<p><img src="{html_mod.escape(image, quote=True)}" alt="" style="max-width:100%"></p>' if image else ""
     paras = "".join(f"<p>{html_mod.escape(p)}</p>" for p in art["body"].split("\n\n") if p.strip())
     html = (f'<h2>{html_mod.escape(art["title"])}</h2>{img}{paras}'
-            f'<p><a href="{link}">原文链接</a></p>')
+            f'<p><a href="{html_mod.escape(link, quote=True)}">原文链接</a></p>')
     return text, html
 
 
@@ -293,11 +308,35 @@ def mark(conn, reading_id, kind: str, ok: bool, note: str = "") -> None:
                     (reading_id, kind, ok, note[:500]))
 
 
+def _post(payload: dict) -> dict:
+    """发通知统一走控制台内部接口：通道实现与凭据只有一处。"""
+    req = urllib.request.Request(f"{CONSOLE}/api/notify", data=json.dumps(payload).encode("utf-8"), method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("X-Internal-Token", CONSOLE_TOKEN)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def _result(res: dict, channel: str) -> tuple[bool, str]:
+    part = (res.get("channels") or {}).get(channel) or {}
+    return bool(part.get("ok")), str(part.get("note") or "")
+
+
+async def notify(subject: str, text: str, *, html: str = "", mail: bool = False,
+                 kind: str = "reading") -> tuple[bool, str]:
+    """发一封（或一条）通知，返回指定通道的结果。"""
+    payload = {"subject": subject, "text": text, "html": html, "mail": mail, "kind": kind}
+    try:
+        res = await asyncio.to_thread(_post, payload)
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+    return _result(res, "mail" if mail else "qq")
+
+
 async def send_one(conn, art: dict, kind: str = "daily") -> tuple[bool, str]:
     rid = save_reading(conn, art)
     text, html = render(art)
-    res = await channels.notify(subject_of(art), text, html=html, mail=True, kind="reading")
-    ok, note = res.get("mail", (False, "未发送"))
+    ok, note = await notify(subject_of(art), text, html=html, mail=True, kind="reading")
     mark(conn, rid, kind, ok, note)
     db.event("info" if ok else "error", "reading",
              f"{kind} {art['url']} → {'成功' if ok else '失败: ' + note}")
@@ -359,22 +398,25 @@ async def tick() -> dict:
     """
     cfg = CFG.get("reading") or {}
     at = str(cfg.get("send_at") or "18:30")
-    hh, mm = (int(x) for x in at.split(":"))
     conn = None
     result = {"action": "idle", "ok": None, "note": ""}
     try:
+        hh, mm = (int(x) for x in at.split(":"))
+    except ValueError:  # 配置被写坏时不要每轮崩一次，退回默认值并留痕
+        hh, mm = 18, 30
+    try:
         conn = db.connect()
+        db.beat(conn, 4, "读报定时", note=at)
         now = datetime.now(TZ)
         if (now.hour, now.minute) >= (hh, mm) and not _sent_today(conn):
             if now.hour == 23 and now.minute >= 55:
                 # 定时器每 5 分钟一轮，23:59 那一次不存在，所以用 23:55 兜底
                 if not _alerted_today(conn):
                     last = _last_attempt(conn)
-                    res = await channels.notify(
+                    mok, mnote = await notify(
                         "[读报] 今天没能发出",
                         f"今天（{now:%Y-%m-%d}）的读报未能发出。\n最后一次尝试：{last or '无'}\n"
                         f"按约定不跨日补发，明天 {hh:02d}:{mm:02d} 继续。", mail=True)
-                    mok, mnote = res.get("mail", (False, "未发送"))
                     mark(conn, None, "alert", mok, mnote)
                     db.event("warn", "reading", f"当天未发出，告警邮件：{'成功' if mok else mnote}")
                     result = {"action": "alert", "ok": mok, "note": mnote}

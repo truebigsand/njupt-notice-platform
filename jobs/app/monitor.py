@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
-from . import channels, db
+from . import db
+from .reading import notify
 
 STALE_MIN = 15          # 超过这么久没有上报，认为探活端失联
 ALERT_EVERY_MIN = 60    # 失联告警最多每小时一条
@@ -33,19 +34,20 @@ def _alerted_recently() -> bool:
 def guard_once() -> dict:
     """探活端自己失联时补一条告警——它自己发不出来，只能由这里兜。返回本轮结果。"""
     try:
+        with db.connect() as conn:
+            db.beat(conn, 5, "监测自检")
         snap = snapshot()
         if not snap["stale"] or _alerted_recently():
             return {"action": "idle", "stale": snap["stale"]}
         age_min = (snap["age"] or 0) // 60
         last = snap["at"].astimezone().strftime("%m-%d %H:%M") if snap["at"] else "从未收到"
-        res = asyncio.run(channels.notify(
+        ok, note = asyncio.run(notify(
             "[监测] 探活上报中断",
             f"控制台已有 {age_min} 分钟没收到探活上报，最后一次是 {last}。\n"
             "在 core 上查：systemctl status njupt-watchdog.timer、"
             "journalctl -u njupt-watchdog.service -n 50",
             mail=True, kind="notice",
         ))
-        ok, note = res.get("mail", (False, "未发送"))
         db.event("warn", "monitor",
                  f"上报中断 {age_min} 分钟，告警邮件{'成功' if ok else '失败：' + note}")
         return {"action": "alert", "ok": ok, "note": note, "age_min": age_min}
