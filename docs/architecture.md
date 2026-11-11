@@ -1,0 +1,49 @@
+# 结构与命名
+
+记录几条容易反复讨论的决定，改之前先看这里。
+
+## 为什么 Python 都在 `py/`
+
+原来分成 `jobs/`、`notifier/`、`notice/` 三个包，每个都有一份 `config.py` 和 `db.py`，改一处配置要同步三遍。收拢到 `py/` 之后，共享能力只有 `py/njupt/` 一处：
+
+- `config.py`：环境变量 → `config.toml` → `config.local.toml` → 数据库 `settings` 表
+- `db.py`：连接、心跳、事件
+- `notify.py`：转发到 `/api/notify`，带冷却的告警
+- `tasks.py`：`task_queue` 的提交、领取、写回
+
+`web/` 保持独立，Next.js 的 `app/` 路由约定优先，强行套业务域目录会破坏框架语义。
+
+## 文件按什么拆
+
+判断依据只有一条：文件里是不是有两条互不相关的触发路径，或两套互不依赖的逻辑。不看行数。
+
+- `collector/collector.py` 从 930 行拆成三份：`store.py` 管去重匹配与事务落库，`executor.py` 管响应看板下发的任务，`collector.py` 只管 WS 收消息到交给落库。拆 `store.py` 是为了让依赖单向——两个调它，它谁也不调回去
+- `jobs/reading.py` 拆出 `reading_parse.py`：正文抽取是纯函数，不碰网络和数据库
+- `notifier/tasks.py` 约 230 行没有拆：四个定时任务互不调用，拆开后共享的 `_mark`、`_line` 反而要被 import 四处
+- `store.save()` 单个函数 181 行没有拆：去重、相似度匹配、合并来源、更新状态、写附件必须一次原子完成，拆开只能靠传五六个中间结果
+
+## 表名为什么没有前缀
+
+前一轮是 `notice_items`、`reading_sends`、`monitor_status` 这种带域前缀的写法，前缀用来分组。现在表名自己说明装的是什么，Group 由文档承担：
+
+| 业务 | 表 |
+|---|---|
+| 事项 | `items` `item_sources` `item_files` `pushes` `digest_notes` |
+| 群与采集 | `groups` `inbox` `gaps` `heartbeats` |
+| 读报 | `articles` `sends` |
+| 探活 | `probe_status` `channel_tests` |
+| 平台 | `task_queue` `settings` `events` `llm_usage` |
+
+两处刻意保留区分：探活结果叫 `probe_status` 而不是 `monitor_status`，避免和页面上的「监测」混淆；任务队列叫 `task_queue` 而不是 `job_queue`，避免和 k8s 的 Job 混淆。
+
+Prisma 的 model 名和表名一致，所以 schema 里只在名字不同时才写 `@@map`。
+
+## 页面路径
+
+`/console/pushes` 展示的是推送记录。它原来叫 `/console/notice`，但 `notice` 在别处指事项采集，同一屏里两个含义容易看错。导航文案仍是「通知看板」。
+
+## 探活为什么在集群里
+
+探活原来跑在 node-a 的 systemd timer 上，脚本和配置都在仓库外。迁进 k3s 之后和其余定时任务同一套发布流程，改代码就是改仓库。
+
+探活只判断「进程还在、端口能连、页面能开」，不承担业务健康检查。具体每个目标的期望值写在 `py/jobs/watchdog.py` 的目标清单里。

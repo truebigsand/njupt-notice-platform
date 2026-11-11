@@ -2,15 +2,25 @@
 
 事项看板与控制台。一个 Next.js 应用同时提供两个站点：看板在 `/`，控制台在 `/console`。
 
+## 业务域
+
+- 事项：从白名单群消息里抽出待办、合并重复、展示、推送提醒
+- 读报：每天选一篇 China Daily 报道发邮件
+- 通知：QQ 与邮件两条通道，被事项和读报共用
+- 平台：任务队列、探活、配置与事件
+
 ## 结构
 
 - `web/`：Next.js 应用，包含页面、接口、认证与数据访问
-- `jobs/`：后台脚本（读报、监测）与任务 worker
-- `notifier/`：通知循环（到期提醒、每日摘要、过期处理）
+- `py/njupt/`：Python 共享库，配置加载、数据库连接、通知转发、任务队列
+- `py/collector/`：采集端。连 OneBot 协议端收群消息，抽成事项后入库，同时执行看板下发的采集任务
+- `py/notifier/`：推送循环。到期提醒、小时合并、每日摘要、过期清理、采集端与推送出口的健康检查
+- `py/worker/`：任务队列消费者，执行读报的预览与发送
+- `py/jobs/`：定时任务。`reading` 出读报，`monitor` 在探活结果停止更新时补告警
 - `docker/`：两个镜像的构建文件（`njupt-web` 只有 Node，`njupt-worker` 是 Python）
 - `deploy/`：k8s 清单与发布脚本，见 `deploy/README.md`
 
-采集端在笔记本上运行，是独立仓库（`owner/notice-collector`），不在本仓库内。
+采集端跑在笔记本上（需要它那台机器上的 QQ 协议端），其余组件跑在 k3s 里。
 
 ## 开发
 
@@ -22,12 +32,25 @@ npm run db:generate
 npm run dev
 ```
 
+Python 侧：
+
+```bash
+cd py
+uv sync
+NJUPT_CONFIG_DIR=<含 config.toml 的目录> python -m collector      # 采集端
+python -m notifier                                               # 推送循环
+python -m worker                                                 # 任务消费者
+python -m jobs.reading --once                                    # 读报一轮
+```
+
 ## 约定
 
 - 数据库是单个 `njupt` 库，表结构以 `web/prisma/schema.prisma` 为准，client 生成到 `web/src/generated/prisma`（不入库）。改表的流程：写 `web/prisma/migrations/<时间戳>_<名字>/migration.sql`（可用 `npx prisma migrate diff --from-url <DSN> --to-schema-datamodel prisma/schema.prisma --script` 生成），然后用 `DATABASE_URL_MIGRATE` 那个连接串执行 `npx prisma migrate deploy`（应用账号没有建表权限）；发布脚本会核对每个迁移是否已应用，没跑完就发版会直接停下。`0_init` 是线上基线
+- 表名不带域前缀，名字自己说明装的是什么：事项是 `items`/`item_sources`/`item_files`/`pushes`，读报是 `articles`/`sends`，探活是 `probe_status`，任务队列是 `task_queue`
 - schema 里声明了 `binaryTargets = ["native", "debian-openssl-3.0.x"]`：在 Windows 上开发、在 Debian 上运行，少了这一行线上会报找不到查询引擎
 - 登录只有 Authentik 一条路径（Auth.js，JWT 会话 30 天）；控制台全部页面需要登录，看板的读页面公开、写操作需要登录
 - 机器接口 `/api/notify`、`/api/monitor` 用内部令牌，不经过 Auth.js
-- 读报的抓取与解析只在 `jobs/app/reading.py` 里实现一份：网页的预览、立即发送都只往 `job_queue` 表里投一条 `target=worker` 的任务，由 `jobs/app/worker.py` 领取执行，页面轮询 `/job/{id}` 取结果
-- 看板的群同步、跟进这类任务投给 `target=collector`，由笔记本上的采集端执行
-- 数据库角色分三种：`njupt_app` 只有增删改查（应用与后台都用它），`njupt_migrator` 属于属主角色、能改表结构（只在跑迁移时用），`njupt` 供采集端使用。应用账号不再继承属主权限，误操作或注入都删不掉表
+- 通知只有一处实现（`web/src/lib/channels.ts`），Python 侧统一走 `njupt.notify` 转发到 `/api/notify`，不在各模块里各写一份
+- 读报的抓取与解析只在 `py/jobs/reading.py` 里实现一份：网页的预览、立即发送都只往 `task_queue` 表里投一条 `target=worker` 的任务，由 `py/worker` 领取执行，页面轮询 `/job/{id}` 取结果
+- 看板的群同步、跟进这类任务投给 `target=collector`，由采集端执行
+- 数据库角色分三种：`njupt_app` 只有增删改查（应用与后台都用它），`njupt_migrator` 属于属主角色、能改表结构（只在跑迁移时用），`njupt` 供采集端使用。应用账号不继承属主权限，误操作或注入都删不掉表
