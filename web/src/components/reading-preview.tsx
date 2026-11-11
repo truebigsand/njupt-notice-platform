@@ -51,12 +51,23 @@ export function ReadingPreview() {
         const { jid } = await previewReading()
         const deadline = Date.now() + 600_000
         while (Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 1500))
+          await new Promise((resolve) => setTimeout(resolve, document.hidden ? 5000 : 1500))
           const res = await fetch(`/job/${jid}`, { cache: "no-store" })
+          if (res.status === 401) {
+            setResult({ ok: false, note: "登录已失效，刷新页面后重新登录" })
+            return
+          }
           if (!res.ok) continue
           const data = (await res.json()) as { state: string; result: string }
           if (data.state === "queued" || data.state === "running") continue
-          setResult(toPreview(JSON.parse(data.result || "{}") as JobResult, data.state))
+          let parsed: JobResult = {}
+          try {
+            parsed = JSON.parse(data.result || "{}") as JobResult
+          } catch {
+            setResult({ ok: false, note: "任务结果格式异常" })
+            return
+          }
+          setResult(toPreview(parsed, data.state))
           return
         }
         setResult({ ok: false, note: "超过 10 分钟仍未结束，按失败处理" })
