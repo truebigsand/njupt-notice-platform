@@ -1,4 +1,4 @@
-"""任务 worker：领取 job_queue 表里 target=worker 的排队任务并执行。
+"""任务 worker：领取 task_queue 里 target=worker 的排队任务并执行。
 
 读报的预览、立即发送、按链接发送都走这里；结果按脚本最后一行 JSON 的约定写回同一行。
 单副本串行执行，避免同时抓取与重复发送。
@@ -11,7 +11,8 @@ import json
 import threading
 import time
 
-from . import config, db, reading
+from njupt import config, db, tasks
+from jobs import reading
 
 POLL_SECONDS = 2
 HEARTBEAT_SECONDS = 30
@@ -27,29 +28,6 @@ def _heartbeat_loop() -> None:
         except Exception as e:
             print(f"[worker] 心跳失败 {type(e).__name__}: {e}", flush=True)
         time.sleep(HEARTBEAT_SECONDS)
-
-
-def _claim():
-    """原子领取一条排队任务；没有就返回 None。"""
-    with db.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            """UPDATE job_queue SET state = 'running', started_at = now()
-               WHERE id = (
-                 SELECT id FROM job_queue WHERE state = 'queued' AND target = 'worker'
-                 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
-               )
-               RETURNING id, kind, arg"""
-        )
-        return cur.fetchone()
-
-
-def _finish(jid: int, state: str, result: dict) -> None:
-    with db.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            """UPDATE job_queue SET state = %s, result = %s, finished_at = now()
-               WHERE id = %s AND state = 'running'""",
-            (state, json.dumps(result, ensure_ascii=False), jid),
-        )
 
 
 async def _run(kind: str, arg: str) -> dict:
@@ -76,7 +54,7 @@ def main() -> None:
     threading.Thread(target=_heartbeat_loop, daemon=True).start()
     while True:
         try:
-            row = _claim()
+            row = tasks.claim("worker")
         except Exception as e:
             print(f"[worker] 领取失败 {type(e).__name__}: {e}", flush=True)
             time.sleep(POLL_SECONDS)
@@ -91,11 +69,11 @@ def main() -> None:
             config.reload_settings()   # 控制台改过读报板块等设置，执行前重读一次
             result = asyncio.run(_run(kind, arg))
             state = "done" if result.get("ok") else "failed"
-            _finish(jid, state, result)
+            tasks.finish(jid, state, result)
         except Exception as e:
             detail = f"{type(e).__name__}: {e}"
             try:
-                _finish(jid, "failed", {"ok": False, "note": detail})
+                tasks.finish(jid, "failed", {"ok": False, "note": detail})
             except Exception as e2:
                 print(f"[worker] 写回失败 #{jid}：{type(e2).__name__}: {e2}", flush=True)
             result = {"ok": False, "note": detail}

@@ -1,4 +1,7 @@
-"""监测数据：只读展示，数据由 core 上的 watchdog 每轮推过来。"""
+"""探活自检：探活任务自己挂了、卡了、被删了，它自己发不出告警，由这里兜。
+
+判据是 monitor_status 里最新一轮的时间：探活每 2 分钟一轮，超过 15 分钟没有新数据就说明那条链路断了。
+"""
 
 from __future__ import annotations
 
@@ -6,8 +9,8 @@ import asyncio
 import sys
 from datetime import datetime, timezone
 
-from . import db
-from .reading import notify
+from njupt import db
+from njupt.notify import notify
 
 STALE_MIN = 15          # 超过这么久没有上报，认为探活端失联
 ALERT_EVERY_MIN = 60    # 失联告警最多每小时一条
@@ -33,7 +36,7 @@ def _alerted_recently() -> bool:
 
 
 def guard_once() -> dict:
-    """探活端自己失联时补一条告警——它自己发不出来，只能由这里兜。返回本轮结果。"""
+    """返回本轮结果。探活端失联时补一条告警。"""
     try:
         with db.connect() as conn:
             db.beat(conn, 5, "监测自检")
@@ -44,9 +47,10 @@ def guard_once() -> dict:
         last = snap["at"].astimezone().strftime("%m-%d %H:%M") if snap["at"] else "从未收到"
         ok, note = asyncio.run(notify(
             "[监测] 探活上报中断",
-            f"控制台已有 {age_min} 分钟没收到探活上报，最后一次是 {last}。\n"
-            "在 core 上查：systemctl status njupt-watchdog.timer、"
-            "journalctl -u njupt-watchdog.service -n 50",
+            f"控制台已有 {age_min} 分钟没收到探活结果，最后一次是 {last}。\n"
+            "查集群里的探活定时任务：kubectl -n njupt get cronjob njupt-watchdog，"
+            "最近几次执行看 kubectl -n njupt get jobs | grep watchdog，"
+            "单次日志看 kubectl -n njupt logs job/<job 名>。",
             mail=True, kind="notice",
         ))
         db.event("warn", "monitor",

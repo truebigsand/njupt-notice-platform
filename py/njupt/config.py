@@ -1,6 +1,6 @@
-"""配置：环境变量(.env) + config.toml（ConfigMap 提供的默认值）。
+"""配置：config.toml（公开默认值）+ config.local.toml（部署私有值）+ 环境变量。
 
-网页可改的 channels.* / reading.* 存在 app_settings 表，由 reload_settings() 覆盖到 CFG。
+部署时用 NJUPT_CONFIG_DIR 指向配置目录；容器里其余凭据走环境变量。
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# 部署时配置挂到 /config，用 NJUPT_CONFIG_DIR 指过去；不设时用项目目录（本地开发）
 CONFIG_DIR = Path(os.environ.get("NJUPT_CONFIG_DIR") or ROOT)
 TOML = CONFIG_DIR / "config.toml"
 LOCAL = CONFIG_DIR / "config.local.toml"
@@ -41,6 +40,7 @@ _load_env(ENV)
 with open(TOML, "rb") as f:
     CFG: dict = tomllib.load(f)
 
+# 本机私有配置：邮箱、账号、看板地址这类个人值放这里覆盖上面的默认值，该文件不入库
 if LOCAL.exists():
     with open(LOCAL, "rb") as f:
         _merge(CFG, tomllib.load(f))
@@ -56,7 +56,7 @@ DB_DSN = {
 
 
 def reload_settings() -> None:
-    """app_settings 表里的覆盖值（网页可改）优先于 TOML；读不到就用默认值。"""
+    """settings 表里网页可改的值覆盖到 CFG；读不到就保持 TOML 的值。"""
     try:
         import psycopg
     except Exception:
@@ -65,7 +65,7 @@ def reload_settings() -> None:
         with psycopg.connect(
             host=DB_DSN["host"], port=DB_DSN["port"], dbname=DB_DSN["dbname"],
             user=DB_DSN["user"], password=DB_DSN["password"],
-            connect_timeout=3, autocommit=True,
+            connect_timeout=5, autocommit=True,
             target_session_attrs=os.environ.get("PGTARGETSESSIONATTRS", "read-write"),
         ) as conn, conn.cursor() as cur:
             cur.execute("SELECT key, value FROM app_settings")
@@ -88,6 +88,3 @@ def reload_settings() -> None:
                 bag[name] = 0
         else:
             bag[name] = value
-
-
-reload_settings()

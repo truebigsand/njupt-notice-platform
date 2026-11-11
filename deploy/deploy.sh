@@ -21,7 +21,7 @@ sync_src() {
   tar -czf - \
     --exclude='web/node_modules' --exclude='web/.next' --exclude='web/config' \
     --exclude='web/.env' --exclude='web/src/generated' --exclude='__pycache__' \
-    web jobs notifier docker deploy \
+    web py docker deploy \
     | ssh "$NODE_B" "rm -rf /root/njupt-build && mkdir -p /root/njupt-build && tar -xzf - -C /root/njupt-build"
 }
 
@@ -38,7 +38,7 @@ NEED_BUILD=1
 if [ -n "$CURRENT" ] && git cat-file -e "$CURRENT^{commit}" 2>/dev/null; then
   if [ "$CURRENT" = "$TAG" ]; then
     NEED_BUILD=0
-  elif ! git diff --name-only "$CURRENT" "$TAG" | grep -qE '^(web|jobs|notifier|docker)/|^\.dockerignore$'; then
+  elif ! git diff --name-only "$CURRENT" "$TAG" | grep -qE '^(web|py|docker)/|^\.dockerignore$'; then
     NEED_BUILD=0
   fi
 fi

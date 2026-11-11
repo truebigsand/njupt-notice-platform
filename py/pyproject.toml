@@ -1,0 +1,15 @@
+[project]
+name = "njupt"
+version = "0.1.0"
+description = "南邮群消息事项看板：采集、推送、读报、探活"
+requires-python = ">=3.12"
+dependencies = [
+  "httpx==0.28.1",
+  "psycopg[binary]==3.2.10",
+  "websockets==15.0.1",
+  "pypdf>=6.20.0",
+]
+
+[[tool.uv.index]]
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true

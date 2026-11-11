@@ -41,8 +41,8 @@ spec:
             - name: reading
               image: njupt-worker:REPLACE
               imagePullPolicy: IfNotPresent
-              command: ["python3", "-m", "app.reading", "--once"]
-              workingDir: /app/jobs
+              command: ["python3", "-m", "jobs.reading", "--once"]
+              workingDir: /app/py
               envFrom:
                 - secretRef:
                     name: njupt-env
@@ -111,8 +111,8 @@ spec:
             - name: monitor
               image: njupt-worker:REPLACE
               imagePullPolicy: IfNotPresent
-              command: ["python3", "-m", "app.monitor", "--once"]
-              workingDir: /app/jobs
+              command: ["python3", "-m", "jobs.monitor", "--once"]
+              workingDir: /app/py
               envFrom:
                 - secretRef:
                     name: njupt-env

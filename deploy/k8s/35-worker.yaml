@@ -38,8 +38,8 @@ spec:
         - name: worker
           image: njupt-worker:REPLACE
           imagePullPolicy: IfNotPresent
-          command: ["python3", "-m", "app.worker"]
-          workingDir: /app/jobs
+          command: ["python3", "-m", "worker"]
+          workingDir: /app/py
           envFrom:
             - secretRef:
                 name: njupt-env

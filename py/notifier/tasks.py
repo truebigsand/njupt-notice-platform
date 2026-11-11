@@ -1,57 +1,35 @@
-"""推送：走控制台的内部通知接口（QQ 私聊与邮件的实现与凭据都只在控制台一处）。"""
+"""事项推送：到期提醒、小时合并、每日摘要、过期清理、健康检查。
+
+每 120 秒走一遍 scheduler。通道能力在 njupt.notify，这里只管「什么时候推、推什么」。
+"""
+
+from __future__ import annotations
 
 import asyncio
-import json
-import os
-import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import config, db
-from .config import CFG
+from njupt import config, db
+from njupt.config import CFG
+from njupt.notify import alert, notify
 
 TZ = ZoneInfo("Asia/Shanghai")
+
+
 def _cfg(name: str, default):
     return (CFG.get("notify") or {}).get(name, default)
 
 
 BOARD = _cfg("board_url", "") or "http://127.0.0.1:8098"
-CONSOLE = os.environ.get("CONSOLE_URL", "http://127.0.0.1:8100").rstrip("/")
-CONSOLE_TOKEN = os.environ.get("CONSOLE_TOKEN", "")
-
-
-def _post(payload: dict) -> dict:
-    """调控制台内部接口；失败抛异常，由调用方转成 (False, 说明)。"""
-    req = urllib.request.Request(f"{CONSOLE}/api/notify", data=json.dumps(payload).encode("utf-8"), method="POST")
-    req.add_header("Content-Type", "application/json")
-    req.add_header("X-Internal-Token", CONSOLE_TOKEN)
-    with urllib.request.urlopen(req, timeout=40) as resp:
-        return json.loads(resp.read().decode("utf-8", "replace"))
-
-
-def _result(res: dict, channel: str) -> tuple[bool, str]:
-    part = (res.get("channels") or {}).get(channel) or {}
-    return bool(part.get("ok")), str(part.get("note") or "")
 
 
 async def push_qq(text: str) -> tuple[bool, str]:
-    payload = {"subject": "通知平台", "text": text, "qq": True, "kind": "notice"}
-    uin = _cfg("push_target_uin", None)
-    if uin:
-        payload["uin"] = uin
-    try:
-        res = await asyncio.to_thread(_post, payload)
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
-    return _result(res, "qq")
+    return await notify("通知平台", text, qq=True, kind="notice",
+                        uin=_cfg("push_target_uin", None))
 
 
-def send_mail(subject: str, body: str) -> tuple[bool, str]:
-    try:
-        res = _post({"subject": subject, "text": body, "mail": True, "kind": "notice"})
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
-    return _result(res, "mail")
+async def send_mail(subject: str, body: str) -> tuple[bool, str]:
+    return await notify(subject, body, mail=True, kind="notice")
 
 
 def _line(it) -> str:
@@ -143,7 +121,8 @@ async def due_reminders(conn) -> None:
         _mark(conn, it["id"], "qq", kind, ok, note if not ok else "")
         if off in mail_offsets:
             mok, mnote = await asyncio.to_thread(
-                send_mail, f"[通知平台] {it['title']} {left}", _line(it).replace("\n   ", "\n")
+                lambda: notify(f"[通知平台] {it['title']} {left}", _line(it).replace("\n   ", "\n"),
+                               mail=True, kind="notice")
             )
             _mark(conn, it["id"], "mail", kind, mok, mnote if not mok else "")
         print(f"[due] #{it['id']} {kind}（{left}）→ {'成功' if ok else '失败: ' + note}", flush=True)
@@ -238,24 +217,6 @@ async def expire(conn) -> None:
             print(f"[expire] 清理 {cur.rowcount} 条过期事件", flush=True)
 
 
-async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60) -> None:
-    """发告警邮件；同一 key 在冷却期内不重复发。"""
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT 1 FROM system_events WHERE source = %s AND ts > now() - make_interval(mins => %s) LIMIT 1",
-            (f"alert:{key}", cooldown_min),
-        )
-        if cur.fetchone():
-            return
-    ok, note = await asyncio.to_thread(send_mail, f"[通知平台] {subject}", body)
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO system_events (level, source, message) VALUES (%s,%s,%s)",
-            ("warn" if ok else "error", f"alert:{key}", f"{subject} / {note}"[:2000]),
-        )
-    print(f"[alert] {subject} → {'已发邮件' if ok else '邮件失败 ' + note}", flush=True)
-
-
 async def check_collector(conn) -> None:
     """采集端心跳停止或长时间连不上 QQ 时告警。"""
     with conn.cursor() as cur:
@@ -267,7 +228,7 @@ async def check_collector(conn) -> None:
     silent = (now - beat["last_seen_at"].astimezone(TZ)).total_seconds() / 60
     if silent > 10:
         await alert(
-            conn, "collector-silent", "采集端已停止上报",
+            conn, "collector-silent", "[通知平台] 采集端已停止上报",
             f"采集端最后一次心跳是 {beat['last_seen_at'].astimezone(TZ):%Y-%m-%d %H:%M}，距今 {int(silent)} 分钟。\n"
             f"检查笔记本上的采集进程与 {BOARD} 。运行状态在控制台的监测页。",
         )
@@ -276,7 +237,7 @@ async def check_collector(conn) -> None:
         down = (now - beat["disconnected_since"].astimezone(TZ)).total_seconds() / 60
         if down > 30:
             await alert(
-                conn, "collector-offline", "采集端未连上 QQ",
+                conn, "collector-offline", "[通知平台] 采集端未连上 QQ",
                 f"采集端已连续 {int(down)} 分钟未连上 QQ 客户端，期间群消息不会被采集。\n"
                 f"检查本机的 LLBot 与 QQ 是否在运行。运行状态在控制台的监测页。",
             )
@@ -293,7 +254,7 @@ async def check_push(conn) -> None:
     if not row or not row["n"] or row["bad"] < 2 or row["bad"] < row["n"]:
         return
     await alert(
-        conn, "push-failing", "通知发不出去",
+        conn, "push-failing", "[通知平台] 通知发不出去",
         f"最近一小时 {row['n']} 次推送全部失败（QQ 或邮件）。\n"
         "检查笔记本到 node-a 的 3001 转发是否还在，以及邮件的 SMTP 配置。",
     )
@@ -309,24 +270,3 @@ async def scheduler(conn) -> None:
     await due_reminders(conn)
     await hourly(conn)
     await digest(conn)
-
-
-async def main() -> None:
-    while True:
-        conn = None
-        try:
-            conn = db.connect()          # 每轮新建：数据库重启或连接被断，下一轮自然恢复
-            await scheduler(conn)
-        except Exception as e:
-            print(f"[notify] {type(e).__name__}: {e}", flush=True)
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
-        await asyncio.sleep(120)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
