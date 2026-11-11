@@ -1,6 +1,5 @@
 -- 表名按「归属_实体」重排；两张同构事件表合并成 system_events
 
-BEGIN;
 
 -- 1. 合并事件：结构相同，source 已能区分来源（monitor/reading/collector/notifier/...）
 INSERT INTO events (ts, level, source, message)
@@ -107,5 +106,3 @@ ALTER INDEX digest_notes_day_idx RENAME TO notice_digest_notes_day_idx;
 ALTER INDEX reading_pushes_kind_idx RENAME TO reading_sends_kind_idx;
 ALTER INDEX ext_inbox_pending_idx RENAME TO collector_inbox_pending_idx;
 ALTER INDEX jobs_created_idx RENAME TO job_queue_created_idx;
-
-COMMIT;

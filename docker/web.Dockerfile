@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 FROM deps AS build
 COPY web/ ./
 RUN --mount=type=cache,target=/src/.next/cache \
-    npx prisma generate && npm run build
+    ./node_modules/.bin/prisma generate && npm run build
 
 FROM node:24-bookworm-slim AS runtime
 RUN apt-get update \

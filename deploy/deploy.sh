@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本机（Git Bash）执行：同步源码到 node-b → 构建镜像 → 推到两台 containerd → 下发清单。
+# 本机（Git Bash）执行：同步源码到 node-b → 构建镜像 → 分发到两台 containerd → 下发清单。
 # 用法：deploy/deploy.sh [--check]
 #   --check 只跑前置检查（迁移、清单 dry-run），不构建不下发。
 # 环境变量：NODE_A 默认 root@192.0.2.10，NODE_B 默认 root@192.0.2.20
@@ -25,58 +25,69 @@ sync_src() {
     | ssh "$NODE_B" "rm -rf /root/njupt-build && mkdir -p /root/njupt-build && tar -xzf - -C /root/njupt-build"
 }
 
+# 迁移与清单的检查放在最前面：有问题就立刻停，不白跑一次构建和全量分发
+sync_src
+ssh "$NODE_B" "bash /root/njupt-build/deploy/apply.sh $TAG --check"
 if [ "$CHECK" = "--check" ]; then
-  sync_src
-  ssh "$NODE_B" "bash /root/njupt-build/deploy/apply.sh $TAG --check"
   exit 0
 fi
 
-# 只在代码真的变了时才重建镜像：只改清单或文档的发布，直接打新标签复用上一版内容。
+# 只在代码真的变了时才重建镜像：只改清单或文档的发布，直接打新标签复用上一版内容
 CURRENT=$(ssh "$NODE_B" ". /root/njupt-build/deploy/kubeconfig.sh >/dev/null 2>&1 || true; $CTR_BM2 kubectl --kubeconfig /var/lib/rancher/k3s/server/cred/admin.kubeconfig -n njupt get deploy njupt-web -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null | sed 's/.*://'")
 NEED_BUILD=1
-if [ -n "$CURRENT" ] && [ "$CURRENT" != "$TAG" ] && git cat-file -e "$CURRENT^{commit}" 2>/dev/null; then
-  if ! git diff --name-only "$CURRENT" "$TAG" | grep -qE '^(web|jobs|notifier|docker)/'; then
+if [ -n "$CURRENT" ] && git cat-file -e "$CURRENT^{commit}" 2>/dev/null; then
+  if [ "$CURRENT" = "$TAG" ]; then
+    NEED_BUILD=0
+  elif ! git diff --name-only "$CURRENT" "$TAG" | grep -qE '^(web|jobs|notifier|docker)/|^\.dockerignore$'; then
     NEED_BUILD=0
   fi
 fi
 
 if [ "$NEED_BUILD" = "1" ]; then
   echo "== 构建镜像 $TAG"
-  sync_src
   ssh "$NODE_B" "bash /root/njupt-build/deploy/build.sh $TAG"
-
-  # 两个镜像都要推到两台节点：web 副本分居两机，worker/notifier/CronJob 也可能被调度过去。
-  # 两台并行推，省一半时间；任一台失败就整体失败。
-  push_one() {
-    local host=$1 ctr=$2 image=$3
-    ssh "$NODE_B" "docker save $image" | ssh "$host" "$ctr ctr -n k8s.io images import -"
-    ssh "$host" "$ctr ctr -n k8s.io images ls -q | grep -qx 'docker.io/library/$image'"
-  }
-  for image in "njupt-web:$TAG" "njupt-worker:$TAG"; do
-    push_one "$NODE_A" "$CTR_BM1" "$image" &
-    push_one "$NODE_B" "$CTR_BM2" "$image" &
-  done
-  wait
 else
   echo "== 代码与 $CURRENT 一致，复用镜像只打新标签 $TAG"
-  for node in "$NODE_B|$CTR_BM2" "$NODE_A|$CTR_BM1"; do
-    host=${node%%|*}
-    ctr=${node##*|}
-    for img in njupt-web njupt-worker; do
-      ssh "$host" "$ctr ctr -n k8s.io images tag --force docker.io/library/$img:$CURRENT docker.io/library/$img:$TAG" >/dev/null
-    done
-  done
-  sync_src
 fi
 
-# 清掉更早的镜像：只留当前与上一版，避免 containerd 里囤十几份同样的镜像
-PREV=$(git rev-parse --short HEAD~1 2>/dev/null || echo "")
+# 镜像分发：node-b 本机直接导入（不过网络），node-a 由 node-b 直传并压缩。
+# 从本机中转时 463MB 只有约 2.8MB/s，两台各传一遍要八分钟；直传加压缩能降到一分钟内。
+if [ "$NEED_BUILD" = "1" ]; then
+  for img in njupt-web njupt-worker; do
+    ssh "$NODE_B" "docker save $img:$TAG | $CTR_BM2 ctr -n k8s.io images import -" >/dev/null
+    ssh "$NODE_B" "docker save $img:$TAG | zstd -3 -T0 | ssh -o BatchMode=yes $NODE_A 'zstd -d | $CTR_BM1 ctr -n k8s.io images import -'" >/dev/null
+  done
+else
+  for img in njupt-web njupt-worker; do
+    ssh "$NODE_B" "$CTR_BM2 ctr -n k8s.io images tag --force docker.io/library/$img:$CURRENT docker.io/library/$img:$TAG" >/dev/null
+    ssh "$NODE_B" "ssh -o BatchMode=yes $NODE_A '$CTR_BM1 ctr -n k8s.io images tag --force docker.io/library/$img:$CURRENT docker.io/library/$img:$TAG'" >/dev/null
+  done
+fi
+
+# 分发结果必须逐台确认：漏一台就会在该节点上 ImagePullBackOff，副本直接掉一半
+missing=""
 for node in "$NODE_B|$CTR_BM2" "$NODE_A|$CTR_BM1"; do
   host=${node%%|*}
   ctr=${node##*|}
-  keep="$TAG"
-  [ -n "$PREV" ] && keep="$TAG|$PREV"
-  ssh "$host" "$ctr ctr -n k8s.io images ls -q 2>/dev/null | grep 'docker.io/library/njupt-' | grep -vE ':($keep)\$' | xargs -r -n1 $ctr ctr -n k8s.io images rm" >/dev/null 2>&1 || true
+  for img in njupt-web njupt-worker; do
+    ssh "$host" "$ctr ctr -n k8s.io images ls -q | grep -qxF 'docker.io/library/$img:$TAG'" \
+      || missing="$missing $host:$img"
+  done
 done
+if [ -n "$missing" ]; then
+  echo "error: 这些节点缺镜像，先补齐再下发:$missing" >&2
+  exit 1
+fi
+
+# 清掉更早的镜像：containerd 与 docker 两侧都只留当前与上一版
+PREV=$(git rev-parse --short HEAD~1 2>/dev/null || echo "")
+KEEP="$TAG"
+[ -n "$PREV" ] && KEEP="$TAG|$PREV"
+for node in "$NODE_B|$CTR_BM2" "$NODE_A|$CTR_BM1"; do
+  host=${node%%|*}
+  ctr=${node##*|}
+  ssh "$host" "$ctr ctr -n k8s.io images ls -q 2>/dev/null | grep 'docker.io/library/njupt-' | grep -vE ':($KEEP)\$' | xargs -r -n1 $ctr ctr -n k8s.io images rm" >/dev/null 2>&1 || true
+done
+ssh "$NODE_B" "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^njupt-' | grep -vE ':($KEEP)\$' | xargs -r docker image rm -f" >/dev/null 2>&1 || true
 
 ssh "$NODE_B" "bash /root/njupt-build/deploy/apply.sh $TAG"

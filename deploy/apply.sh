@@ -14,10 +14,13 @@ cd "$(dirname "$0")/.."
 DSN=$(grep -E '^DATABASE_URL=' /opt/njupt/config/njupt.env | cut -d= -f2-)
 applied=$(psql "$DSN" -qAtc "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL")
 pending=""
+shopt -s nullglob
 for d in web/prisma/migrations/*/; do
+  [ -d "$d" ] || continue
   name=$(basename "$d")
-  printf '%s\n' "$applied" | grep -qx "$name" || pending="$pending $name"
+  printf '%s\n' "$applied" | grep -qxF -- "$name" || pending="$pending $name"
 done
+shopt -u nullglob
 if [ -n "$pending" ]; then
   echo "error: 数据库还有未应用的迁移:$pending" >&2
   echo "先在 web/ 里跑 npx prisma migrate deploy，再发布" >&2
@@ -37,6 +40,10 @@ for f in deploy/k8s/*.yaml; do
 done
 
 if [ "$CHECK_ONLY" = "--check" ]; then
+  "$K" kubectl -n njupt get secret njupt-env >/dev/null 2>&1 \
+    || { echo "error: Secret njupt-env 不存在，Pod 起不来" >&2; exit 1; }
+  "$K" kubectl -n njupt get configmap njupt-config >/dev/null 2>&1 \
+    || { echo "error: ConfigMap njupt-config 不存在" >&2; exit 1; }
   "$K" kubectl apply --dry-run=server -f "$tmp" >/dev/null
   echo "manifests: dry-run 通过"
   exit 0

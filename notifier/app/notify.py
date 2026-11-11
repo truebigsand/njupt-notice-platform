@@ -126,10 +126,13 @@ async def due_reminders(conn) -> None:
         with conn.cursor() as cur:
             # 提醒都在截止之前发出，所以不能拿 sent_at 与 due_at 比。
             # 用「这条事项最后修改之后有没有发过这一档」判断：改期会刷新 updated_at，
-            # 于是改期后能重新提醒；没改期就只发一次。失败过的可以重试，30 分钟内不反复试。
+            # 于是改期后能重新提醒；没改期就只发一次。
+            # 再加 6 小时冷却：改说明文字、被同一条消息再次并单都会刷新 updated_at，
+            # 没有这个下限就会把同一档提醒重复发出去。
             cur.execute(
                 """SELECT 1 FROM notice_pushes WHERE item_id = %s AND kind = %s
                      AND sent_at >= coalesce(%s, created_at)
+                     AND sent_at > now() - interval '6 hours'
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
                 (it["id"], kind, it["updated_at"] or it["created_at"]),
             )
