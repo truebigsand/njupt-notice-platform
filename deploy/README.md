@@ -32,12 +32,19 @@ kubectl -n njupt create secret generic njupt-env --from-env-file=/opt/njupt/conf
 ## 发布
 
 ```bash
-deploy/deploy.sh
+deploy/deploy.sh            # 完整发布
+deploy/deploy.sh --check    # 只检查迁移与清单，不构建不下发
 ```
 
-脚本做的事：`git rev-parse --short HEAD` 作镜像标签；同步 `web/`、`jobs/`、`notifier/`、`docker/`、`deploy/` 到 node-b；构建 `njupt-web:<tag>` 与 `njupt-worker:<tag>`；把两个镜像推到 node-a 与 node-b 的 containerd；按标签渲染清单并 apply。任一台缺任一镜像都会部署失败。
+`--check` 会先确认 `web/prisma/migrations/` 里的每个迁移都已在库里应用过、Secret 与 ConfigMap 存在、清单能通过服务端 dry-run，几秒钟出结果。迁移没跑完就发版，运行期会 500，所以这项检查排在构建之前。
 
-镜像标签与提交一一对应，回滚就是把某个旧标签重新 apply。
+完整发布的顺序：同步源码到 node-b → 迁移检查 → 按需构建 `njupt-web`/`njupt-worker` → 分发到两台 containerd → 下发清单并等就绪。
+
+只有 `web/`、`jobs/`、`notifier/`、`docker/` 或 `.dockerignore` 变了才会重建镜像。只改清单或文档时沿用集群里已有的镜像标签，不触发无谓的滚动重启。这种情况下集群里的镜像标签会落后于提交号，两者内容相同。
+
+镜像分发不经本机中转：node-b 上 `docker save` 直接导入本机 containerd，node-a 由 node-b 直传并走 zstd 压缩。经本机中转时 463MB 只有约 2.8MB/s，两台各传一遍要八分钟。
+
+镜像标签取提交号，回滚就是把某个旧标签重新 apply；两台节点各保留当前与上一版。
 
 ## 配置
 
