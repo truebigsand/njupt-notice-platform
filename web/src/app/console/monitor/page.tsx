@@ -1,6 +1,7 @@
 import { connection } from "next/server"
 import { readdirSync, statSync } from "node:fs"
 import path from "node:path"
+import Link from "next/link"
 
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -34,7 +35,7 @@ function humanSize(bytes: number): string {
 export default async function MonitorPage() {
   await connection()
 
-  const [probes, dbStat, counts] = await Promise.all([
+  const [probes, dbStat, counts, failedJobs] = await Promise.all([
     db.monitor_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
     db
       .$queryRaw<Array<{ size: bigint; tables: bigint; conns: bigint; version: string }>>`
@@ -48,6 +49,15 @@ export default async function MonitorPage() {
       db.groups.count().catch(() => null),
       db.events.count().catch(() => null),
     ]),
+    // 失败的任务没人看就静默了：这里列出来，至少进控制台能看到
+    db.jobs
+      .findMany({
+        where: { state: "failed" },
+        orderBy: { created_at: "desc" },
+        take: 5,
+        select: { id: true, kind: true, arg: true, result: true, created_at: true },
+      })
+      .catch(() => []),
   ])
 
   const [itemCount, groupCount, eventCount] = counts
@@ -215,6 +225,44 @@ export default async function MonitorPage() {
           </Table>
         </CardContent>
       </Card>
+
+      {failedJobs.length ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>失败的任务</CardTitle>
+            <CardDescription>最近 5 条执行失败的任务。同一条持续失败说明对端通道或数据有问题。</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-16">编号</TableHead>
+                  <TableHead className="w-32">类型</TableHead>
+                  <TableHead className="w-40">提交时间</TableHead>
+                  <TableHead>原因</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {failedJobs.map((row) => (
+                  <TableRow key={String(row.id)}>
+                    <TableCell className="tabular-nums">
+                      <Link href={`/job/${row.id}`} className="underline underline-offset-4">
+                        #{String(row.id)}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {row.kind}
+                      {row.arg ? ` ${row.arg}` : ""}
+                    </TableCell>
+                    <TableCell className="tabular-nums">{fmt(row.created_at)}</TableCell>
+                    <TableCell className="text-muted-foreground">{row.result || "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ) : null}
     </>
   )
 }
