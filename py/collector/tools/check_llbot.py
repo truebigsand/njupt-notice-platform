@@ -1,6 +1,6 @@
 """LLBot 上线自检：确认 OneBot 可用、QQ 已登录、试点群在可见列表里、采集端已连上。
 
-用法：uv run python -m tools.check_llbot
+用法：python -m collector.tools.check_llbot
 """
 
 import asyncio

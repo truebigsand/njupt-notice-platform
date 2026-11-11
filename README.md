@@ -20,7 +20,7 @@
 - `docker/`：两个镜像的构建文件（`njupt-web` 只有 Node，`njupt-worker` 是 Python）
 - `deploy/`：k8s 清单与发布脚本，见 `deploy/README.md`
 
-采集端跑在笔记本上（需要它那台机器上的 QQ 协议端），其余组件跑在 k3s 里。
+采集端跑在笔记本上（需要它那台机器上的 QQ 协议端），其余组件跑在 k3s 里。它的运行环境——虚拟环境、`config.toml`、`.env`、日志、启动脚本——留在独立目录 `notice/`，代码在 `py/collector/`；两者分开是因为运行环境里有这台机器的私有值，不进任何仓库。
 
 ## 开发
 

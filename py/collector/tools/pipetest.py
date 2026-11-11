@@ -1,9 +1,9 @@
 """采集链路自检。
 
 用法：
-  uv run python -m tools.pipetest full    抽取 + 入库 + 缺口，跑完自动清理
-  uv run python -m tools.pipetest first   跨进程缺口自检第一步
-  uv run python -m tools.pipetest second  跨进程缺口自检第二步（必须是新进程）
+  python -m collector.tools.pipetest full    抽取 + 入库 + 缺口，跑完自动清理
+  python -m collector.tools.pipetest first   跨进程缺口自检第一步
+  python -m collector.tools.pipetest second  跨进程缺口自检第二步（必须是新进程）
 """
 
 import asyncio
