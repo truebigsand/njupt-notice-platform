@@ -109,7 +109,7 @@ async def due_reminders(conn) -> None:
             # 没有这个下限就会把同一档提醒重复发出去。
             cur.execute(
                 """SELECT 1 FROM notice_pushes WHERE item_id = %s AND kind = %s
-                     AND sent_at >= coalesce(%s, created_at)
+                     AND sent_at >= %s
                      AND sent_at > now() - interval '6 hours'
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
                 (it["id"], kind, it["updated_at"] or it["created_at"]),
