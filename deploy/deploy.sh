@@ -30,4 +30,14 @@ for image in "njupt-web:$TAG" "njupt-worker:$TAG"; do
   ssh "$NODE_A" "$CTR_BM1 ctr -n k8s.io images ls -q | grep -qx 'docker.io/library/$image'"
 done
 
+# 清掉更早的镜像：只留当前与上一版，避免 containerd 里囤十几份同样的镜像
+PREV=$(git rev-parse --short HEAD~1 2>/dev/null || echo "")
+for node in "$NODE_B|$CTR_BM2" "$NODE_A|$CTR_BM1"; do
+  host=${node%%|*}
+  ctr=${node##*|}
+  keep="$TAG"
+  [ -n "$PREV" ] && keep="$TAG|$PREV"
+  ssh "$host" "$ctr ctr -n k8s.io images ls -q 2>/dev/null | grep 'docker.io/library/njupt-' | grep -vE ':($keep)\$' | xargs -r -n1 $ctr ctr -n k8s.io images rm" >/dev/null 2>&1 || true
+done
+
 ssh "$NODE_B" "bash /root/njupt-build/deploy/apply.sh $TAG"
