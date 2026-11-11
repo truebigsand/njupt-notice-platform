@@ -10,7 +10,7 @@
 - `docker/`：两个镜像的构建文件（`njupt-web` 只有 Node，`njupt-worker` 是 Python）
 - `deploy/`：k8s 清单与发布脚本，见 `deploy/README.md`
 
-采集端在本机运行，代码在 `notice/`，不纳入本仓库。
+采集端在笔记本上运行，是独立仓库（`owner/notice-collector`），不在本仓库内。
 
 ## 开发
 
@@ -24,7 +24,7 @@ npm run dev
 
 ## 约定
 
-- 数据库是单个 `njupt` 库，表结构以 `web/prisma/schema.prisma` 为准，client 生成到 `web/src/generated/prisma`（不入库）。改表用 `npx prisma migrate diff` 生成 SQL，执行后 `npx prisma migrate resolve --applied`；`0_init` 是线上基线
+- 数据库是单个 `njupt` 库，表结构以 `web/prisma/schema.prisma` 为准，client 生成到 `web/src/generated/prisma`（不入库）。改表的流程：写 `web/prisma/migrations/<时间戳>_<名字>/migration.sql`（可用 `npx prisma migrate diff --from-url <DSN> --to-schema-datamodel prisma/schema.prisma --script` 生成），然后 `npx prisma migrate deploy`；发布脚本会核对每个迁移是否已应用，没跑完就发版会直接停下。`0_init` 是线上基线
 - schema 里声明了 `binaryTargets = ["native", "debian-openssl-3.0.x"]`：在 Windows 上开发、在 Debian 上运行，少了这一行线上会报找不到查询引擎
 - 登录只有 Authentik 一条路径（Auth.js，JWT 会话 30 天）；控制台全部页面需要登录，看板的读页面公开、写操作需要登录
 - 机器接口 `/api/notify`、`/api/monitor` 用内部令牌，不经过 Auth.js
