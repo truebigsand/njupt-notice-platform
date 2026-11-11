@@ -40,7 +40,7 @@ deploy/deploy.sh --check    # 只检查迁移与清单，不构建不下发
 
 完整发布的顺序：同步源码到 node-b → 迁移检查 → 按需构建 `njupt-web`/`njupt-worker` → 分发到两台 containerd → 下发清单并等就绪。
 
-只有 `web/`、`jobs/`、`notifier/`、`docker/` 或 `.dockerignore` 变了才会重建镜像。只改清单或文档时沿用集群里已有的镜像标签，不触发滚动重启。这种情况下集群里的镜像标签会落后于提交号，两者内容相同。
+只有 `web/`、`py/`、`docker/` 或 `.dockerignore` 变了才会重建镜像。只改清单或文档时沿用集群里已有的镜像标签，不触发滚动重启。这种情况下集群里的镜像标签会落后于提交号，两者内容相同。
 
 镜像分发时 node-b 上 `docker save` 直接导入本机 containerd，node-a 由 node-b 直传并走 zstd 压缩，不经过执行脚本的机器。
 
@@ -49,7 +49,7 @@ deploy/deploy.sh --check    # 只检查迁移与清单，不构建不下发
 ## 配置
 
 - `config.toml`：默认值，源文件在 `/opt/njupt/config/config.toml`，由 `deploy/configmaps.sh` 同步成 ConfigMap。
-- `app_settings` 表：控制台可改的 `channels.*` 与 `reading.*`，保存后立即生效、其余副本在数秒内跟上。
+- `settings` 表：控制台可改的 `channels.*` 与 `reading.*`，保存后立即生效、其余副本在数秒内跟上。
 - 其余凭据走 Secret `njupt-env`（见 `env.example`）。数据库角色分三种：`njupt_app` 只有增删改查（应用与后台都用它），`njupt_migrator` 属于属主角色、能改表结构（只在跑迁移时用），`njupt` 供采集端使用。
 
 ## 库跟随
@@ -58,7 +58,7 @@ web 侧的 `lib/db-failover.ts` 每 10 秒探测两台库的 `pg_is_in_recovery(
 
 ## 任务队列
 
-web 只负责投递：`job_queue` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，通知循环会判失败。
+web 只负责投递：`task_queue` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，通知循环会判失败。
 
 ## 主库故障切换（promote）
 
@@ -78,7 +78,7 @@ sudo -u root psql -U root -p 5432 -d njupt -c "REINDEX DATABASE njupt"
 
 # 4. 验证：web 日志的 [db] active 仍为 standby（此时 node-a 是主库），
 #    worker/notifier/采集端靠多主机自动重连到 node-a，
-#    往 job_queue 投一条任务应能 done。
+#    往 task_queue 投一条任务应能 done。
 ```
 
 node-b 恢复后要重建为从库（`pg_basebackup`），不要把它原来的实例直接当主库启动。切换会丢异步复制最后几个事务，属预期。
@@ -103,4 +103,4 @@ kubectl -n njupt rollout undo deploy/njupt-notifier
 
 要回到更早的版本就用对应镜像 tag 重新渲染清单；`deploy/apply.sh` 会跳过 `20-secret.example.yaml`，手工 `kubectl apply -f deploy/k8s/` 不会。
 
-数据与配置不动：`app_settings` 表、ConfigMap 留在集群里不影响旧版本代码。
+数据与配置不动：`settings` 表、ConfigMap 留在集群里不影响旧版本代码。
