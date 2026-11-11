@@ -55,6 +55,12 @@ async function probe(target: Target): Promise<"writable" | "readonly" | "down"> 
 /** 可写优先；没有可写就退到可读（保证看板能渲染）；都不通就维持现状 */
 async function pick(): Promise<Target> {
   const [primary, standby] = await Promise.all([probe("primary"), probe("standby")])
+  // 两台同时可写说明已经分叉（主库重启后没停在恢复模式）：此时切过去可能读到落后的那份，
+  // 宁可停在当前连接上告警，也不要在两份数据之间来回跳。
+  if (primary === "writable" && standby === "writable") {
+    console.error("[db] 两台库都可写，疑似分叉，保持当前连接不切换")
+    return active
+  }
   if (primary === "writable") return "primary"
   if (standby === "writable") return "standby"
   if (primary === "readonly") return "primary"
