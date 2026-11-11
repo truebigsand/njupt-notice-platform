@@ -21,7 +21,7 @@ export async function submitJob(kind: string, arg = "", target = "collector"): P
     ), n AS (
       SELECT pg_notify(${JOB_CHANNEL}, (SELECT id::text FROM j)) AS sent
     )
-    SELECT id FROM j`
+    SELECT j.id FROM j, n`
   return Number(rows[0].id)
 }
 

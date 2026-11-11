@@ -108,7 +108,7 @@ async def due_reminders(conn) -> None:
     mail_offsets = _cfg("mail_due_offsets_hours", [24, 2])
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT id, title, topic, due_at, group_name, group_id, detail
+            """SELECT id, title, topic, due_at, group_name, group_id, detail, updated_at, created_at
                FROM notice_items WHERE status = 'new' AND due_at IS NOT NULL
                AND due_at BETWEEN now() AND now() + interval '80 hours' ORDER BY due_at"""
         )
@@ -124,13 +124,14 @@ async def due_reminders(conn) -> None:
             continue
         kind = f"due{off}"
         with conn.cursor() as cur:
-            # 只看这次截止时间之后发出的记录：改期后要能重新提醒；
-            # 发失败过的可以重试，同一档 30 分钟内不反复试
+            # 提醒都在截止之前发出，所以不能拿 sent_at 与 due_at 比。
+            # 用「这条事项最后修改之后有没有发过这一档」判断：改期会刷新 updated_at，
+            # 于是改期后能重新提醒；没改期就只发一次。失败过的可以重试，30 分钟内不反复试。
             cur.execute(
                 """SELECT 1 FROM notice_pushes WHERE item_id = %s AND kind = %s
-                     AND sent_at >= coalesce(%s, '-infinity'::timestamptz)
+                     AND sent_at >= coalesce(%s, created_at)
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
-                (it["id"], kind, it["due_at"]),
+                (it["id"], kind, it["updated_at"] or it["created_at"]),
             )
             if cur.fetchone():
                 continue
@@ -154,7 +155,12 @@ async def digest(conn) -> None:
     if (now.hour, now.minute) < (hh, mm):
         return
     with conn.cursor() as cur:
-        cur.execute("SELECT 1 FROM notice_pushes WHERE kind = 'digest' AND ok AND sent_at::date = %s LIMIT 1", (today,))
+        # 成功过就不再发；失败过的 20 分钟内不重试，避免每轮都打一遍推送通道
+        cur.execute(
+            """SELECT 1 FROM notice_pushes WHERE kind = 'digest' AND sent_at::date = %s
+                 AND (ok OR sent_at > now() - interval '20 minutes') LIMIT 1""",
+            (today,),
+        )
         if cur.fetchone():
             return
         cur.execute(
@@ -172,6 +178,11 @@ async def digest(conn) -> None:
         )
         gap_rows = cur.fetchall()
     if not items and not notes and not gap_rows:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO system_events (level, source, message) VALUES ('info','digest',%s)",
+                (f"{today} 无新事项与动态，不发送摘要",),
+            )
         return
     parts = [f"📋 通知平台 · {today.strftime('%m-%d')} 摘要", ""]
     if items:

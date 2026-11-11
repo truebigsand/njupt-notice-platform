@@ -8,12 +8,12 @@ metadata:
     app.kubernetes.io/part-of: njupt
 spec:
   replicas: 2
-  # 强制反亲和下一节点一个，多起的第三个排不上，所以先删后建
+  # 反亲和用 preferred：允许滚动更新时多起一个，两台节点的网关在任何时刻都还有本地副本可打
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 0
-      maxUnavailable: 1
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: njupt-web
@@ -26,11 +26,13 @@ spec:
       automountServiceAccountToken: false
       affinity:
         podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels:
-                  app.kubernetes.io/name: njupt-web
-              topologyKey: kubernetes.io/hostname
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: njupt-web
+                topologyKey: kubernetes.io/hostname
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000
@@ -135,3 +137,16 @@ spec:
     - name: http
       port: 8100
       targetPort: 8100
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: njupt-web
+  namespace: njupt
+  labels:
+    app.kubernetes.io/part-of: njupt
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: njupt-web

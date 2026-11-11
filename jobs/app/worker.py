@@ -8,12 +8,25 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 
 from . import config, db, reading
 
 POLL_SECONDS = 2
+HEARTBEAT_SECONDS = 30
 CURRENT = ""  # 正在执行的任务，写进心跳备注；空表示空闲
+
+
+def _heartbeat_loop() -> None:
+    """常驻心跳：任务执行期间也要跳，否则控制台会把长任务判成停滞。"""
+    while True:
+        try:
+            with db.connect() as conn:
+                db.beat(conn, 3, "任务 worker", note=CURRENT)
+        except Exception as e:
+            print(f"[worker] 心跳失败 {type(e).__name__}: {e}", flush=True)
+        time.sleep(HEARTBEAT_SECONDS)
 
 
 def _claim():
@@ -39,12 +52,6 @@ def _finish(jid: int, state: str, result: dict) -> None:
         )
 
 
-def _beat() -> None:
-    """让控制台看得出 worker 还活着、卡在哪个任务上。"""
-    with db.connect() as conn:
-        db.beat(conn, 3, "任务 worker", note=CURRENT)
-
-
 async def _run(kind: str, arg: str) -> dict:
     conn = db.connect()
     try:
@@ -66,11 +73,8 @@ async def _run(kind: str, arg: str) -> dict:
 def main() -> None:
     global CURRENT
     print("[worker] 就绪", flush=True)
+    threading.Thread(target=_heartbeat_loop, daemon=True).start()
     while True:
-        try:
-            _beat()
-        except Exception as e:
-            print(f"[worker] 心跳失败 {type(e).__name__}: {e}", flush=True)
         try:
             row = _claim()
         except Exception as e:

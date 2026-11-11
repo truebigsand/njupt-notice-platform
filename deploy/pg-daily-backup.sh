@@ -2,7 +2,7 @@
 # 宿主 PostgreSQL 的每日备份：整集群 dumpall 兜底 + njupt 单库自定义格式（可单独恢复），镜像到另一台。
 # 装到 node-b 的 /usr/local/bin/pg-daily-backup，由 pg-daily-backup.timer 每天触发。
 set -euo pipefail
-umask 077
+umask 022
 D=/var/backups/pg
 STAMP=$(date +%Y%m%d)
 F="$D/all-$STAMP.sql.gz"
@@ -19,6 +19,9 @@ sha256sum "$F" > "$F.sha256"
 sudo -u root pg_dump -p 5432 -U root -Fc -d njupt > "$N.partial"
 mv "$N.partial" "$N"
 sha256sum "$N" > "$N.sha256"
+
+# 644：控制台的备份状态卡片以非 root 身份读同一个 hostPath，读不到就会误报“从未备份”
+chmod 644 "$F" "$F.sha256" "$N" "$N.sha256"
 
 find "$D" -name "all-*.sql.gz*" -mtime +7 -delete
 find "$D" -name "njupt-*.dump*" -mtime +30 -delete
