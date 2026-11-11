@@ -11,20 +11,20 @@ export async function expireOverdue() {
   await requireUser()
   const n = await db.$executeRaw`
     UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()`
-  revalidatePath("/console/notice")
+  revalidatePath("/console/pushes")
   revalidatePath("/")
-  redirect(`/console/notice?msg=${encodeURIComponent(`${n} 条已标记为过期`)}`)
+  redirect(`/console/pushes?msg=${encodeURIComponent(`${n} 条已标记为过期`)}`)
 }
 
 export async function flushNow() {
   await requireUser()
   const jid = await submitJob("flush")
-  redirect(`/console/notice?job=${jid}`)
+  redirect(`/console/pushes?job=${jid}`)
 }
 
 export async function pullHistory(formData: FormData) {
   await requireUser()
   const days = Number(formData.get("days") ?? 3) || 3
   const jid = await submitJob("history", String(days))
-  redirect(`/console/notice?job=${jid}`)
+  redirect(`/console/pushes?job=${jid}`)
 }

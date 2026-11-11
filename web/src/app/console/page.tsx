@@ -78,7 +78,7 @@ export default async function ConsoleOverviewPage() {
       at: probeAt ? `${fmt(probeAt)}（${ago(probeAge)}）` : undefined,
     },
     {
-      href: "/console/notice",
+      href: "/console/pushes",
       name: "通知看板",
       ok: beatBad.length === 0,
       state: beatBad.length ? `${beatBad.length} 个组件异常` : "正常",
