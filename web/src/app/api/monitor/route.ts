@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 })
   }
 
-  const body = (await request.json().catch(() => ({}))) as { targets?: Target[] }
+  const body = (await request.json().catch(() => ({}))) as { targets?: Target[]; partial?: boolean }
   const names: string[] = []
 
   for (const target of body.targets ?? []) {
@@ -26,7 +26,8 @@ export async function POST(request: Request) {
     })
   }
 
-  if (names.length) {
+  // 默认把没上报的项当成已经消失；上报方只负责其中一部分时带 partial，别去动别人的记录
+  if (names.length && !body.partial) {
     await db.monitor_status.deleteMany({ where: { name: { notIn: names } } })
   }
 
