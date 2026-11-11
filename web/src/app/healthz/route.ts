@@ -11,6 +11,8 @@ export async function GET(request: Request) {
     await db.$queryRaw`SELECT 1`
     return new Response("ok db", { status: 200, headers })
   } catch (err) {
-    return new Response(`db down: ${(err as Error).message}`, { status: 503, headers })
+    // 这个路由对外可访问，只回状态，不回错误细节（里面的主机名与端口不该暴露）
+    console.error("[healthz] 数据库探测失败", err)
+    return new Response("db down", { status: 503, headers })
   }
 }
