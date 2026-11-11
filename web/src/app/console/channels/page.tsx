@@ -13,6 +13,8 @@ import { saveChannels, testChannel } from "./actions"
 
 export const instant = false
 
+export const metadata = { title: "通知通道" }
+
 const SECRET_SUFFIX = ["password", "token"]
 
 function isSecret(key: string) {

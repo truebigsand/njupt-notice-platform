@@ -9,6 +9,8 @@ import { ago, fmt, fmtClock, secondsSince } from "@/lib/format"
 
 export const instant = false
 
+export const metadata = { title: "概览" }
+
 const STALE_MIN = 15
 
 function dayOf(value: Date): string {
@@ -101,7 +103,7 @@ export default async function ConsoleOverviewPage() {
     },
   ]
 
-  const badgeClass = (ok: boolean | null) => (ok === true ? "bg-emerald-600 text-white" : undefined)
+  const badgeClass = (ok: boolean | null) => (ok === true ? "bg-emerald-700 text-white" : undefined)
   const badgeVariant = (ok: boolean | null) => (ok === false ? ("destructive" as const) : ("secondary" as const))
 
   return (

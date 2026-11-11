@@ -25,11 +25,11 @@ export function SiteNav({ items, right }: { items: NavItem[]; right?: React.Reac
   const current = activeHref(pathname, items)
 
   return (
-    <nav className="sticky top-0 z-10 flex h-13 items-center gap-5 border-b bg-background px-5">
-      <Link href="/" className="font-semibold tracking-tight">
+    <nav className="sticky top-0 z-10 flex min-h-13 items-center gap-3 overflow-x-auto border-b bg-background px-3 sm:gap-5 sm:px-5">
+      <Link href="/" className="shrink-0 font-semibold tracking-tight">
         NJUPT
       </Link>
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         {items.map((item) => {
           const active = item.href === current
           return (
@@ -38,7 +38,7 @@ export function SiteNav({ items, right }: { items: NavItem[]; right?: React.Reac
               href={item.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "rounded-md px-2.5 py-1.5 text-sm transition-colors",
+                "shrink-0 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors",
                 active ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
               )}
             >
@@ -47,7 +47,7 @@ export function SiteNav({ items, right }: { items: NavItem[]; right?: React.Reac
           )
         })}
       </div>
-      <div className="ml-auto flex items-center gap-3 text-sm">{right}</div>
+      <div className="ml-auto flex shrink-0 items-center gap-3 text-sm whitespace-nowrap">{right}</div>
     </nav>
   )
 }

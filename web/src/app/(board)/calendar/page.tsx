@@ -6,6 +6,8 @@ import { fmtClock } from "@/lib/format"
 
 export const instant = false
 
+export const metadata = { title: "日历" }
+
 type Row = { id: bigint; title: string; due_at: Date; group_name: string; status: string }
 
 const WEEK = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]

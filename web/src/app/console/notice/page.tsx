@@ -8,11 +8,13 @@ import { JobWatcher } from "@/components/job-watcher"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { db } from "@/lib/db"
 import { ago, fmt, secondsSince } from "@/lib/format"
-import { jobOf } from "@/lib/notice"
+import { jobLabel, jobOf } from "@/lib/notice"
 
 import { expireOverdue, flushNow, pullHistory } from "./actions"
 
 export const instant = false
+
+export const metadata = { title: "通知记录" }
 
 export default async function NoticeBoardPage(props: {
   searchParams: Promise<{ msg?: string; job?: string }>
@@ -73,7 +75,7 @@ export default async function NoticeBoardPage(props: {
       {msg ? <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">{msg}</div> : null}
       {job ? (
         <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">
-          任务 #{job.id}（{job.kind}）：<JobWatcher id={job.id} />
+          任务 #{job.id}（{jobLabel(job.kind)}）：<JobWatcher id={job.id} />
         </div>
       ) : null}
 

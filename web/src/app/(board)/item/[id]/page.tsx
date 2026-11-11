@@ -10,12 +10,14 @@ import { auth } from "@/auth"
 import { JobWatcher } from "@/components/job-watcher"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
-import { STATUSES, jobOf } from "@/lib/notice"
+import { STATUSES, channelLabel, jobLabel, jobOf, pushKindLabel } from "@/lib/notice"
 import { statusButtonTone, statusTone } from "@/lib/status"
 
 import { reanalyze, setStatus } from "../../actions"
 
 export const instant = false
+
+export const metadata = { title: "事项详情" }
 
 export default async function ItemPage(props: {
   params: Promise<{ id: string }>
@@ -76,7 +78,7 @@ export default async function ItemPage(props: {
 
       {job ? (
         <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">
-          任务 #{job.id}（{job.kind}）：<JobWatcher id={job.id} />
+          任务 #{job.id}（{jobLabel(job.kind)}）：<JobWatcher id={job.id} />
         </div>
       ) : null}
 
@@ -119,12 +121,17 @@ export default async function ItemPage(props: {
             <dd>{item.sender_name || "—"}</dd>
             <dt className="text-muted-foreground">消息时间</dt>
             <dd>{fmt(item.message_time)}</dd>
-            <dt className="text-muted-foreground">置信度</dt>
-            <dd>{item.confidence ?? "—"}</dd>
             <dt className="text-muted-foreground">抽取说明</dt>
             <dd>{item.detail || "—"}</dd>
-            <dt className="text-muted-foreground">指纹</dt>
-            <dd className="break-all text-xs">{item.fingerprint}</dd>
+            {/* 置信度与指纹是内部判重用的，只在登录后显示；看板本身公开 */}
+            {canWrite ? (
+              <>
+                <dt className="text-muted-foreground">置信度</dt>
+                <dd>{item.confidence ?? "—"}</dd>
+                <dt className="text-muted-foreground">指纹</dt>
+                <dd className="break-all text-xs">{item.fingerprint}</dd>
+              </>
+            ) : null}
           </dl>
         </CardContent>
       </Card>
@@ -212,8 +219,8 @@ export default async function ItemPage(props: {
               {pushes.map((row) => (
                 <TableRow key={String(row.id)}>
                   <TableCell className="whitespace-nowrap">{fmt(row.sent_at)}</TableCell>
-                  <TableCell>{row.channel}</TableCell>
-                  <TableCell>{row.kind}</TableCell>
+                  <TableCell>{channelLabel(row.channel)}</TableCell>
+                  <TableCell>{pushKindLabel(row.kind)}</TableCell>
                   <TableCell>
                     <Badge variant={row.ok ? "secondary" : "destructive"}>
                       {row.ok ? "成功" : "失败"}

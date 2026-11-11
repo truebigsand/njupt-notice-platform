@@ -11,6 +11,38 @@ export const STATUSES = [
 
 export type StatusKey = (typeof STATUSES)[number]["key"]
 
+/** 这些枚举只在后台流转，界面上一律显示中文：看板是公开的，不该让访客读到内部取值。 */
+const JOB_KINDS: Record<string, string> = {
+  flush: "整理消息",
+  history: "回溯历史",
+  group: "刷新群列表",
+  item: "重新分析",
+  whitelist: "刷新白名单",
+  "reading.preview": "预览读报",
+  "reading.send": "发送读报",
+  "reading.by_url": "按链接发送",
+}
+
+const CHANNELS: Record<string, string> = { qq: "QQ", mail: "邮件" }
+
+const PUSH_KINDS: Record<string, string> = {
+  new: "新事项",
+  digest: "每日摘要",
+  hourly: "小时合并",
+  console: "控制台测试",
+  item: "事项通知",
+  reading: "读报推送",
+}
+
+const kindLabel = (table: Record<string, string>, value: string) => table[value] ?? "其他"
+
+export const jobLabel = (kind: string) => kindLabel(JOB_KINDS, kind)
+export const channelLabel = (channel: string) => kindLabel(CHANNELS, channel)
+export const pushKindLabel = (kind: string) => {
+  if (kind.startsWith("due")) return "到期提醒"
+  return kindLabel(PUSH_KINDS, kind)
+}
+
 /** 停用群的事项不进列表。条件直接写进各页 SQL：跨模块传 Prisma.sql 片段在打包后会丢类型。 */
 
 /** 把任务排进队列后立刻返回，不等执行结果。插入与通知在一条语句里，不会只写一半。 */

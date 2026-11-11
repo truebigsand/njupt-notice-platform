@@ -6,6 +6,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 export const instant = false
 
+export const metadata = { title: "登录" }
+
 /** 只取站内路径：既能吃相对路径，也能吃鉴权中间件写进来的绝对地址，避免开放重定向。 */
 function safeNext(raw: string | string[] | undefined): string {
   const value = Array.isArray(raw) ? raw[0] : raw

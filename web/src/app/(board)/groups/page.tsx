@@ -9,11 +9,13 @@ import { auth } from "@/auth"
 import { JobWatcher } from "@/components/job-watcher"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
-import { jobOf } from "@/lib/notice"
+import { jobLabel, jobOf } from "@/lib/notice"
 
 import { addGroup, syncGroup, toggleGroup } from "../actions"
 
 export const instant = false
+
+export const metadata = { title: "群白名单" }
 
 export default async function GroupsPage(props: {
   searchParams: Promise<{ msg?: string; job?: string }>
@@ -37,7 +39,7 @@ export default async function GroupsPage(props: {
       {msg ? <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">{msg}</div> : null}
       {job ? (
         <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">
-          任务 #{job.id}（{job.kind}）：<JobWatcher id={job.id} />
+          任务 #{job.id}（{jobLabel(job.kind)}）：<JobWatcher id={job.id} />
         </div>
       ) : null}
 

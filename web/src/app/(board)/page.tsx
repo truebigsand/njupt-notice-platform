@@ -3,13 +3,15 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { STATUSES, jobOf } from "@/lib/notice"
+import { STATUSES, jobLabel, jobOf } from "@/lib/notice"
 import { statusTone } from "@/lib/status"
 import { JobWatcher } from "@/components/job-watcher"
 import { db } from "@/lib/db"
 import { fmt, fmtMonthDay, secondsSince } from "@/lib/format"
 
 export const instant = false
+
+export const metadata = { title: "事项" }
 
 type Item = {
   id: bigint
@@ -27,7 +29,7 @@ function dueTone(due: Date | null): string {
   if (!due) return "text-muted-foreground"
   const left = due.getTime() - Date.now()
   if (left < 0) return "text-destructive"
-  if (left < 72 * 3600_000) return "text-amber-600"
+  if (left < 72 * 3600_000) return "text-amber-700"
   return "text-muted-foreground"
 }
 
@@ -94,7 +96,7 @@ export default async function BoardListPage(props: {
 
       {job ? (
         <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">
-          任务 #{job.id}（{job.kind}）：<JobWatcher id={job.id} />
+          任务 #{job.id}（{jobLabel(job.kind)}）：<JobWatcher id={job.id} />
         </div>
       ) : null}
 

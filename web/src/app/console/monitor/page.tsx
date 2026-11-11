@@ -11,6 +11,8 @@ import { ago, fmt, secondsSince } from "@/lib/format"
 
 export const instant = false
 
+export const metadata = { title: "监测" }
+
 const STALE_MIN = 15
 
 function newestMatching(dir: string, pattern: RegExp): { name: string; at: Date } | null {
@@ -97,7 +99,7 @@ export default async function MonitorPage() {
         <CardHeader>
           <CardTitle>探活总览</CardTitle>
           <CardDescription>
-            数据由 core 上的探活脚本每两分钟上报一次，超过 {STALE_MIN} 分钟没上报视为失联。
+            数据由采集端主机上的探活脚本每两分钟上报一次，超过 {STALE_MIN} 分钟没上报视为失联。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
@@ -108,7 +110,7 @@ export default async function MonitorPage() {
               ) : bad.length > 0 ? (
                 <Badge variant="destructive">{bad.length} 项异常</Badge>
               ) : (
-                <Badge className="bg-emerald-600 text-white">全部正常</Badge>
+                <Badge className="bg-emerald-700 text-white">全部正常</Badge>
               )}
               <span>
                 共 {probes.length} 项 · 最近上报 {fmt(checkedAt)}（{ago(probeAge)}）
@@ -117,7 +119,8 @@ export default async function MonitorPage() {
             {stale ? (
               <p className="text-destructive">
                 超过 {STALE_MIN} 分钟没有新的探活数据，上面是 {fmt(checkedAt)} 的旧结果，不代表此刻状态。
-                在 core 上查 systemctl status njupt-watchdog.timer、journalctl -u njupt-watchdog -n 30。
+                在采集端主机上执行 <code className="rounded bg-muted px-1 py-0.5 text-xs">systemctl status njupt-watchdog.timer</code>
+            ，看日志用 <code className="rounded bg-muted px-1 py-0.5 text-xs">journalctl -u njupt-watchdog -n 30</code>。
               </p>
             ) : bad.length > 0 ? (
               <p className="text-destructive">
@@ -141,7 +144,7 @@ export default async function MonitorPage() {
                 <TableRow key={row.name}>
                   <TableCell>{row.name}</TableCell>
                   <TableCell>
-                    <Badge variant={row.ok ? "default" : "destructive"} className={row.ok ? "bg-emerald-600 text-white" : undefined}>
+                    <Badge variant={row.ok ? "default" : "destructive"} className={row.ok ? "bg-emerald-700 text-white" : undefined}>
                       {row.ok ? "正常" : "故障"}
                     </Badge>
                   </TableCell>
@@ -159,7 +162,7 @@ export default async function MonitorPage() {
         <CardHeader>
           <CardTitle>数据库</CardTitle>
           <CardDescription>
-            单库 `njupt`；大小按当前库统计，连接数是此刻连在这个库上的会话数。
+            单库 njupt；大小按当前库统计，连接数是此刻连在这个库上的会话数。
           </CardDescription>
         </CardHeader>
         <CardContent>

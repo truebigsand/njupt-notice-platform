@@ -14,6 +14,8 @@ import { saveReading, sendReadingNow, sendReadingUrl } from "./actions"
 
 export const instant = false
 
+export const metadata = { title: "读报" }
+
 export default async function ReadingPage(props: { searchParams: Promise<{ msg?: string }> }) {
   await connection()
   const { msg } = await props.searchParams
