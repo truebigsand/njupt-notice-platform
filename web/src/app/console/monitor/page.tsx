@@ -52,7 +52,7 @@ export default async function MonitorPage() {
       db.events.count().catch(() => null),
     ]),
     // 失败的任务没人看就静默了：这里列出来，至少进控制台能看到
-    db.jobs
+    db.task_queue
       .findMany({
         where: { state: "failed" },
         orderBy: { created_at: "desc" },

@@ -63,7 +63,7 @@ async function load(): Promise<void> {
   if (inFlight) return inFlight
   inFlight = (async () => {
     try {
-      const rows = await db.setting.findMany()
+      const rows = await db.settings.findMany()
       overrides = Object.fromEntries(rows.map((row) => [row.key, row.value]))
       loadedAt = Date.now()
     } catch (err) {
@@ -104,7 +104,7 @@ export async function saveLocal(updates: Record<string, string>): Promise<{ chan
   const changed = entries.filter(([key, value]) => (overrides[key] ?? "") !== value).map(([key]) => key)
   await db.$transaction(
     entries.map(([key, value]) =>
-      db.setting.upsert({ where: { key }, create: { key, value }, update: { value } }),
+      db.settings.upsert({ where: { key }, create: { key, value }, update: { value } }),
     ),
   )
   for (const [key, value] of entries) overrides[key] = value

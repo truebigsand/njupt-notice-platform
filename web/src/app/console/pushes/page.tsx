@@ -23,7 +23,7 @@ export default async function NoticeBoardPage(props: {
   const { msg, job: jobParam } = await props.searchParams
 
   const [beats, gapSummary, gapRows, alerts, overdue, month, days, job] = await Promise.all([
-    db.heartbeat.findMany({ orderBy: { id: "asc" } }),
+    db.heartbeats.findMany({ orderBy: { id: "asc" } }),
     db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
       SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
       WHERE detected_at > now() - interval '24 hours'`,

@@ -21,7 +21,7 @@ export default async function ReadingPage(props: { searchParams: Promise<{ msg?:
   const { msg } = await props.searchParams
   await ready(true)
   const conf = editable()
-  const pushes = await db.reading_pushes.findMany({
+  const pushes = await db.sends.findMany({
     orderBy: { sent_at: "desc" },
     take: 12,
     include: { readings: { select: { title: true, url: true } } },
