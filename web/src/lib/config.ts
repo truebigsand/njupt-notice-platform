@@ -75,9 +75,9 @@ async function load(): Promise<void> {
   return inFlight
 }
 
-/** 渲染前调用：fresh=true 强制读库，否则保证至少加载过一次 */
+/** 渲染前调用：fresh=true 时按需重读（1 秒内已读过就跳过，避免每次渲染都打一次库） */
 export async function ready(fresh = false): Promise<void> {
-  if (fresh || !loadedAt) await load()
+  if (!loadedAt || (fresh && Date.now() - loadedAt > 1000)) await load()
 }
 
 setInterval(() => void load(), 5000).unref()
@@ -97,14 +97,17 @@ export function editable(): Record<string, string> {
   return out
 }
 
-/** 写回 settings：逐键 upsert，并立即刷新本进程缓存 */
+/** 写回 settings：一次事务内批量 upsert，成功后再更新本进程缓存 */
 export async function saveLocal(updates: Record<string, string>): Promise<{ changed: string[] }> {
-  const changed: string[] = []
-  for (const [key, value] of Object.entries(updates)) {
-    if ((overrides[key] ?? "") !== value) changed.push(key)
-    await db.setting.upsert({ where: { key }, create: { key, value }, update: { value } })
-    overrides[key] = value
-  }
+  const entries = Object.entries(updates)
+  if (entries.length === 0) return { changed: [] }
+  const changed = entries.filter(([key, value]) => (overrides[key] ?? "") !== value).map(([key]) => key)
+  await db.$transaction(
+    entries.map(([key, value]) =>
+      db.setting.upsert({ where: { key }, create: { key, value }, update: { value } }),
+    ),
+  )
+  for (const [key, value] of entries) overrides[key] = value
   loadedAt = Date.now()
   return { changed }
 }
