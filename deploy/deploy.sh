@@ -47,21 +47,20 @@ if [ "$NEED_BUILD" = "1" ]; then
   echo "== 构建镜像 $TAG"
   ssh "$NODE_B" "bash /root/njupt-build/deploy/build.sh $TAG"
 else
-  echo "== 代码与 $CURRENT 一致，复用镜像只打新标签 $TAG"
+  echo "== 代码与 $CURRENT 一致，沿用镜像 $CURRENT，不重新打标签"
 fi
 
 # 镜像分发：node-b 本机直接导入（不过网络），node-a 由 node-b 直传并压缩。
-# 从本机中转时 463MB 只有约 2.8MB/s，两台各传一遍要八分钟；直传加压缩能降到一分钟内。
+# 从本机中转时 463MB 只有约 2.8MB/s，两台各传一遍要八分钟；直传加压缩实测 23 秒。
 if [ "$NEED_BUILD" = "1" ]; then
   for img in njupt-web njupt-worker; do
     ssh "$NODE_B" "docker save $img:$TAG | $CTR_BM2 ctr -n k8s.io images import -" >/dev/null
     ssh "$NODE_B" "docker save $img:$TAG | zstd -3 -T0 | ssh -o BatchMode=yes $NODE_A 'zstd -d | $CTR_BM1 ctr -n k8s.io images import -'" >/dev/null
   done
+  DEPLOY_TAG=$TAG
 else
-  for img in njupt-web njupt-worker; do
-    ssh "$NODE_B" "$CTR_BM2 ctr -n k8s.io images tag --force docker.io/library/$img:$CURRENT docker.io/library/$img:$TAG" >/dev/null
-    ssh "$NODE_B" "ssh -o BatchMode=yes $NODE_A '$CTR_BM1 ctr -n k8s.io images tag --force docker.io/library/$img:$CURRENT docker.io/library/$img:$TAG'" >/dev/null
-  done
+  # 内容没变就不换镜像标签：换了会让三个 deployment 全部重新滚动，白白多等几分钟
+  DEPLOY_TAG=$CURRENT
 fi
 
 # 分发结果必须逐台确认：漏一台就会在该节点上 ImagePullBackOff，副本直接掉一半
@@ -70,7 +69,7 @@ for node in "$NODE_B|$CTR_BM2" "$NODE_A|$CTR_BM1"; do
   host=${node%%|*}
   ctr=${node##*|}
   for img in njupt-web njupt-worker; do
-    ssh "$host" "$ctr ctr -n k8s.io images ls -q | grep -qxF 'docker.io/library/$img:$TAG'" \
+    ssh "$host" "$ctr ctr -n k8s.io images ls -q | grep -qxF 'docker.io/library/$img:$DEPLOY_TAG'" \
       || missing="$missing $host:$img"
   done
 done
@@ -81,8 +80,8 @@ fi
 
 # 清掉更早的镜像：containerd 与 docker 两侧都只留当前与上一版
 PREV=$(git rev-parse --short HEAD~1 2>/dev/null || echo "")
-KEEP="$TAG"
-[ -n "$PREV" ] && KEEP="$TAG|$PREV"
+KEEP="$DEPLOY_TAG"
+[ -n "$PREV" ] && KEEP="$DEPLOY_TAG|$PREV"
 for node in "$NODE_B|$CTR_BM2" "$NODE_A|$CTR_BM1"; do
   host=${node%%|*}
   ctr=${node##*|}
@@ -90,4 +89,4 @@ for node in "$NODE_B|$CTR_BM2" "$NODE_A|$CTR_BM1"; do
 done
 ssh "$NODE_B" "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^njupt-' | grep -vE ':($KEEP)\$' | xargs -r docker image rm -f" >/dev/null 2>&1 || true
 
-ssh "$NODE_B" "bash /root/njupt-build/deploy/apply.sh $TAG"
+ssh "$NODE_B" "bash /root/njupt-build/deploy/apply.sh $DEPLOY_TAG"

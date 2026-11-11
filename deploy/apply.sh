@@ -50,7 +50,17 @@ if [ "$CHECK_ONLY" = "--check" ]; then
 fi
 
 "$K" kubectl apply -f "$tmp"
-"$K" kubectl -n njupt rollout status deploy/njupt-web --timeout=180s
-"$K" kubectl -n njupt rollout status deploy/njupt-worker --timeout=120s
-"$K" kubectl -n njupt rollout status deploy/njupt-notifier --timeout=120s
+
+# 三个 deployment 并行等：串行的话每个都要等满一轮，加起来多花两分钟
+pids=()
+for d in web worker notifier; do
+  "$K" kubectl -n njupt rollout status "deploy/njupt-$d" --timeout=180s &
+  pids+=($!)
+done
+fail=0
+for p in "${pids[@]}"; do
+  wait "$p" || fail=1
+done
+[ "$fail" = "0" ] || { echo "error: 有 deployment 没能在超时内就绪" >&2; exit 1; }
+
 "$K" kubectl -n njupt get pods -o wide
