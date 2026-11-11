@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = Path(os.environ.get("NJUPT_CONFIG_DIR") or ROOT)
 TOML = CONFIG_DIR / "config.toml"
 LOCAL = CONFIG_DIR / "config.local.toml"
-ENV = ROOT / ".env"
+# .env 跟着配置目录走：本地开发放在配置目录里，容器里没有这个文件，凭据全从环境变量来
+ENV = CONFIG_DIR / ".env"
 
 
 def _load_env(path: Path) -> None:
