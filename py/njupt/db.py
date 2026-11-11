@@ -22,7 +22,13 @@ def connect() -> psycopg.Connection:
         autocommit=True,
         connect_timeout=15,
         target_session_attrs=os.environ.get("PGTARGETSESSIONATTRS", "read-write"),
-        options="-c timezone=Asia/Shanghai",
+        # 语句超时 + keepalive：链路断在半路时，没有这两样会一直挂在重传上，
+        # 表现为进程还在、心跳却不动，消息只能堆在内存里。
+        options="-c timezone=Asia/Shanghai -c statement_timeout=30000",
+        keepalives=1,
+        keepalives_idle=30,
+        keepalives_interval=10,
+        keepalives_count=3,
         row_factory=dict_row,
     )
 
