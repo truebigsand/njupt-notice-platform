@@ -6,12 +6,12 @@
 FROM node:24-bookworm-slim AS deps
 WORKDIR /src
 COPY web/package.json web/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 
 FROM deps AS build
 COPY web/ ./
-RUN npx prisma generate \
- && npm run build
+RUN --mount=type=cache,target=/src/.next/cache \
+    npx prisma generate && npm run build
 
 FROM node:24-bookworm-slim AS runtime
 RUN apt-get update \
