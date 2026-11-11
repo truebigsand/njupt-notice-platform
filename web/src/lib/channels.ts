@@ -123,14 +123,18 @@ export async function sendMail(subject: string, text: string, html = "", kind = 
   }
 }
 
-/** 按需发 QQ / 邮件，返回每通道结果；kind 决定邮件发件显示名。 */
+/** 按需发 QQ / 邮件，返回每通道结果；kind 决定邮件发件显示名。两路并发，总耗时取慢的那一路。 */
 export async function notify(
   subject: string,
   text: string,
   opts: { html?: string; qq?: boolean; mail?: boolean; uin?: number | string; kind?: string } = {},
 ): Promise<Record<string, Result>> {
   const out: Record<string, Result> = {}
-  if (opts.qq) out.qq = await sendQQ(text, opts.uin)
-  if (opts.mail) out.mail = await sendMail(subject, text, opts.html ?? "", opts.kind ?? "console")
+  const jobs: Array<Promise<void>> = []
+  if (opts.qq) jobs.push(sendQQ(text, opts.uin).then((r) => { out.qq = r }))
+  if (opts.mail) {
+    jobs.push(sendMail(subject, text, opts.html ?? "", opts.kind ?? "console").then((r) => { out.mail = r }))
+  }
+  await Promise.all(jobs)
   return out
 }
