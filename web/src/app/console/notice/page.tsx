@@ -22,7 +22,7 @@ export default async function NoticeBoardPage(props: {
   await connection()
   const { msg, job: jobParam } = await props.searchParams
 
-  const [beats, gapSummary, gapRows, alerts, newItems, overdue, month, days, job] = await Promise.all([
+  const [beats, gapSummary, gapRows, alerts, overdue, month, days, job] = await Promise.all([
     db.heartbeat.findMany({ orderBy: { id: "asc" } }),
     db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
       SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM collector_gaps
@@ -33,7 +33,6 @@ export default async function NoticeBoardPage(props: {
       orderBy: { ts: "desc" },
       take: 3,
     }),
-    db.items.count({ where: { status: "new" } }),
     db.$queryRaw<Array<{ n: bigint }>>`
       SELECT count(*) AS n FROM notice_items
       WHERE NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = notice_items.group_id AND NOT g.enabled)
@@ -83,7 +82,7 @@ export default async function NoticeBoardPage(props: {
         <CardHeader>
           <CardTitle>运行状态</CardTitle>
           <CardDescription>
-            采集端与通知调度的心跳，以及近 24 小时的采集缺口。待办 {newItems} 条。
+            采集端与通知调度的心跳，以及近 24 小时的采集缺口。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

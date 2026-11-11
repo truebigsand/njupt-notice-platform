@@ -7,7 +7,7 @@ import { STATUSES, jobLabel, jobOf } from "@/lib/notice"
 import { statusTone } from "@/lib/status"
 import { JobWatcher } from "@/components/job-watcher"
 import { db } from "@/lib/db"
-import { fmt, fmtMonthDay, secondsSince } from "@/lib/format"
+import { fmt, fmtMonthDay } from "@/lib/format"
 
 export const instant = false
 
@@ -64,7 +64,7 @@ export default async function BoardListPage(props: {
         ? "i.created_at DESC"
         : "i.due_at ASC NULLS LAST, i.created_at DESC"
 
-  const [items, groups, counts, job, latest] = await Promise.all([
+  const [items, groups, counts, job] = await Promise.all([
     db.$queryRawUnsafe<Item[]>(
       `SELECT i.id, i.title, i.detail, i.status, i.group_id, i.group_name, i.sender_name, i.due_at, i.created_at
        FROM notice_items i WHERE ${conds.join(" AND ")} ORDER BY ${order}, i.id DESC LIMIT 500`,
@@ -75,7 +75,6 @@ export default async function BoardListPage(props: {
       SELECT i.status, count(*) AS n FROM notice_items i
       WHERE NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled) GROUP BY i.status`,
     jobOf(sp.job),
-    db.$queryRaw<Array<{ at: Date | null }>>`SELECT max(created_at) AS at FROM notice_items`,
   ])
 
   const countMap = new Map(counts.map((row) => [row.status, Number(row.n)]))
@@ -177,7 +176,7 @@ export default async function BoardListPage(props: {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        看板内容公开可读；改状态、维护动作需要登录。最近一次入库 {secondsSince(latest[0]?.at ?? undefined) ?? "—"} 秒前。
+        看板内容公开可读；改状态、维护动作需要登录。
       </p>
     </>
   )

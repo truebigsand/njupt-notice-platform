@@ -101,7 +101,7 @@ export default async function GroupsPage(props: {
         <Card>
           <CardHeader>
             <CardTitle>加入新群</CardTitle>
-            <CardDescription>只填群号，群名与人数当场向协议端取回。</CardDescription>
+            <CardDescription>只填群号，群名与人数会自动获取。</CardDescription>
           </CardHeader>
           <CardContent>
             <form action={addGroup} className="flex flex-wrap items-end gap-2">

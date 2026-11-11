@@ -74,7 +74,7 @@ export default async function MonitorPage() {
   const dump = newestMatching(logicalDir, /^all-.*\.sql\.gz$/)
 
   const copies = [
-    { name: "全库导出", at: dump?.at ?? null, warn: 36, hint: "pg_dumpall，保留 7 天，另存一台" },
+    { name: "全库导出", at: dump?.at ?? null, warn: 36, hint: "整库导出，保留 7 天，另存一台" },
   ]
 
   const dbRows = [
@@ -162,7 +162,7 @@ export default async function MonitorPage() {
         <CardHeader>
           <CardTitle>数据库</CardTitle>
           <CardDescription>
-            单库 njupt；大小按当前库统计，连接数是此刻连在这个库上的会话数。
+            单库 njupt；大小按当前库统计，连接数是当前会话数。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -197,7 +197,7 @@ export default async function MonitorPage() {
       <Card>
         <CardHeader>
           <CardTitle>备份副本</CardTitle>
-          <CardDescription>只看本项目：宿主主库的每日全量导出，与控制台自己的配置自备份。</CardDescription>
+          <CardDescription>只看本项目：宿主主库的每日整库导出。</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
@@ -233,7 +233,7 @@ export default async function MonitorPage() {
         <Card>
           <CardHeader>
             <CardTitle>失败的任务</CardTitle>
-            <CardDescription>最近 5 条执行失败的任务。同一条持续失败说明对端通道或数据有问题。</CardDescription>
+            <CardDescription>最近 5 条执行失败的任务。同一条反复失败时，先查通道与来源数据。</CardDescription>
           </CardHeader>
           <CardContent>
             <Table>

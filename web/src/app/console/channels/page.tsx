@@ -36,7 +36,7 @@ const SMTP_FIELDS: Field[] = [
 ]
 
 const QQ_FIELDS: Field[] = [
-  { key: "qq_url", label: "OneBot 地址", hint: "形如 ws://192.0.2.10:3001" },
+  { key: "qq_url", label: "OneBot 地址", hint: "ws://主机:端口" },
   { key: "qq_token", label: "OneBot token", hint: "留空＝不改", type: "password" },
   { key: "qq_default_uin", label: "默认收件 QQ" },
 ]
@@ -61,7 +61,7 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
         <CardHeader>
           <CardTitle>邮件（SMTP）</CardTitle>
           <CardDescription>
-            这些值存在数据库的 app_settings 表；保存后本进程立即生效，其余副本 5 秒内同步。
+            保存后立即生效。
           </CardDescription>
         </CardHeader>
         <CardContent>

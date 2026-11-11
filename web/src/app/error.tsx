@@ -10,14 +10,14 @@ export default function ErrorPage({ reset }: { error: Error & { digest?: string 
       <p className="text-sm text-muted-foreground">出错了</p>
       <h1 className="text-lg font-semibold">这一页没能打开</h1>
       <p className="text-sm text-muted-foreground">
-        可能是数据库或后台服务暂时不可用。稍等几秒再试；反复出现就去看监测页。
+        可能是数据库或后台服务暂时不可用。稍等几秒再试；反复出现就先回看板，确认是不是只有这一页打不开。
       </p>
       <div className="flex justify-center gap-2">
         <Button type="button" size="sm" onClick={() => reset()}>
           再试一次
         </Button>
-        <Button render={<Link href="/console/monitor" />} variant="outline" size="sm">
-          监测页
+        <Button render={<Link href="/" />} variant="outline" size="sm">
+          回到看板
         </Button>
       </div>
     </main>
