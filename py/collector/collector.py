@@ -22,6 +22,7 @@ from . import attach, extract, store
 
 TZ = ZoneInfo("Asia/Shanghai")
 BUF: list[dict] = []
+FLUSH_LOCK = asyncio.Lock()
 LAST_SEQ: dict[int, int] = {}
 WL: dict[int, str] = {}
 CONN = None
@@ -177,11 +178,17 @@ def _log_safe(conn, level: str, source: str, message: str) -> None:
 
 
 async def flush(conn) -> None:
+    """定时轮询和看板的「整理消息」都会调这里，用锁串起来。
+
+    不加锁时两边会在 flush_batch 的第一个 await 处交错：一边已经把批次拿走，
+    另一边读到空缓冲就回「缓冲是空的」，同时还会重复调用模型。
+    """
     global BUF
-    if not BUF:
-        return
-    batch, BUF = BUF, []
-    await flush_batch(conn, batch)
+    async with FLUSH_LOCK:
+        if not BUF:
+            return
+        batch, BUF = BUF, []
+        await flush_batch(conn, batch)
 
 
 async def fill_content(batch: list[dict]) -> None:

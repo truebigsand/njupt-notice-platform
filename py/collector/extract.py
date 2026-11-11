@@ -120,6 +120,11 @@ async def extract_items(batch: list[dict], candidates: list[dict] | None = None,
         resp = await client.post(f"{cfg['base_url']}/chat/completions", json=body, headers=headers)
         resp.raise_for_status()
         data = resp.json()
-    content = data["choices"][0]["message"]["content"]
+    choice = data["choices"][0]
+    if choice.get("finish_reason") == "length":
+        # 输出被截断时 JSON 可能刚好在一个完整括号处结束，解析会「成功」但少一批事项，
+        # 下游会当成模型认为没有而静默丢弃。按失败处理，让它重试或进收件箱。
+        raise ParseError("模型输出被 max_tokens 截断")
+    content = choice["message"]["content"]
     parsed = _parse(content)
     return parsed["items"], parsed["notes"], parsed["files"], data.get("usage", {})

@@ -60,12 +60,17 @@ def notify_sync(subject: str, text: str, *, html: str = "", mail: bool = False,
 
 
 async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60) -> None:
-    """带冷却的告警：同一个 key 在冷却期内只发一次，避免同一件事刷屏。"""
+    """带冷却的告警：同一个 key 在冷却期内只发一次，避免同一件事刷屏。
+
+    冷却只按发送成功（level=warn）的记录算。发送失败的记录是 error，
+    不参与冷却，否则通道一挂就自己把自己静音一小时，故障反而没人知道。
+    """
     source = f"alert:{key}"
     with conn.cursor() as cur:
         cur.execute(
             """SELECT 1 FROM events
-               WHERE source = %s AND ts > now() - make_interval(mins => %s) LIMIT 1""",
+               WHERE source = %s AND level = 'warn' AND ts > now() - make_interval(mins => %s)
+               LIMIT 1""",
             (source, cooldown_min),
         )
         if cur.fetchone():

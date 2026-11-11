@@ -109,6 +109,15 @@ def parse_due(s):
     return dt.replace(tzinfo=TZ) if dt.tzinfo is None else dt.astimezone(TZ)
 
 
+def _idx(v, n: int) -> int:
+    """模型有时把下标写成字符串，归一化一下；缺省或越界时退回第一条。"""
+    try:
+        i = int(v)
+    except (TypeError, ValueError):
+        return 0
+    return i if 0 <= i < n else 0
+
+
 def pick_item(items: list[dict], it) -> tuple[dict | None, float]:
     """在重跑结果里挑回原来那条：先按 topic 精确对上，再按字面重合度挑最像的。
 
@@ -152,8 +161,7 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
             if not title:
                 continue
             topic = (it.get("topic") or title).strip()
-            idx = it.get("source_index")
-            src = batch[idx] if isinstance(idx, int) and 0 <= idx < len(batch) else batch[0]
+            src = batch[_idx(it.get("source_index"), len(batch))]
             atts = [a for a in (it.get("attachments") or []) if a] or [f["name"] for f in src.get("files", [])]
             due = parse_due(it.get("due_at"))
             f = fingerprint(topic, due.strftime("%Y-%m-%d") if due else "")
@@ -299,8 +307,7 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
             text = (n.get("text") or "").strip()
             if not text:
                 continue
-            idx = n.get("source_index")
-            src = batch[idx] if isinstance(idx, int) and 0 <= idx < len(batch) else batch[0]
+            src = batch[_idx(n.get("source_index"), len(batch))]
             with conn.cursor() as cur:
                 cur.execute(
                     """INSERT INTO digest_notes (day, group_id, group_name, note, message_id)

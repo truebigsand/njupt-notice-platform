@@ -135,6 +135,7 @@ def _run_one(loop, row: dict) -> None:
 def watch_jobs(loop) -> None:
     """守着任务通道：NOTIFY 只负责低延迟，正确性靠每轮扫 queued。"""
     while True:
+        conn = None
         try:
             conn = db.connect()
             with conn.cursor() as cur:
@@ -166,3 +167,7 @@ def watch_jobs(loop) -> None:
         except Exception as e:
             print(f"[ctl] 任务通道断开，5 秒后重连：{type(e).__name__}: {e}", flush=True)
             time.sleep(5)
+        finally:
+            # 重连路径不关旧连接的话，进程长跑会一直攒服务端连接
+            if conn is not None:
+                conn.close()
