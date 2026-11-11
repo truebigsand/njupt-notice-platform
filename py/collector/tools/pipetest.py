@@ -36,11 +36,11 @@ def ev(real_seq, mid, text, uid=UID, name="学长", ts=1760000000):
 def clean(conn) -> None:
     with conn.cursor() as cur:
         cur.execute(
-            "TRUNCATE notice_items, notice_item_sources, notice_digest_notes, llm_usage, notice_pushes"
+            "TRUNCATE items, item_sources, digest_notes, llm_usage, pushes"
             " RESTART IDENTITY CASCADE"
         )
-        cur.execute("DELETE FROM collector_gaps")
-        cur.execute("UPDATE notice_groups SET last_seq = NULL, name = '' WHERE id = %s", (GID,))
+        cur.execute("DELETE FROM gaps")
+        cur.execute("UPDATE groups SET last_seq = NULL, name = '' WHERE id = %s", (GID,))
 
 
 async def main() -> None:
@@ -58,13 +58,13 @@ async def main() -> None:
         collector.on_message(conn, ev(7000, 111111, "第一条"))
         collector.on_message(conn, ev(7001, 222222, "第二条"))
         with conn.cursor() as cur:
-            cur.execute("SELECT last_seq FROM notice_groups WHERE id = %s", (GID,))
+            cur.execute("SELECT last_seq FROM groups WHERE id = %s", (GID,))
             print("写入两条后，库里的 last_seq =", cur.fetchone()["last_seq"], "（应为 7001）")
 
     elif phase == "second":
         collector.on_message(conn, ev(7010, 333333, "重启后收到的第一条"))
         with conn.cursor() as cur:
-            cur.execute("SELECT from_seq, to_seq, missing FROM collector_gaps ORDER BY id DESC LIMIT 1")
+            cur.execute("SELECT from_seq, to_seq, missing FROM gaps ORDER BY id DESC LIMIT 1")
             g = cur.fetchone()
         print("新进程里的缺口记录:", g)
         assert g and g["missing"] == 8, "跨进程缺口检测失败"
@@ -80,7 +80,7 @@ async def main() -> None:
         collector.on_message(conn, ev(6280, 892112429, "提醒：本周五（10月17日）下午3点在教三-201召开年级大会，请全体同学准时参加。"))
         print("缓冲条数:", len(collector.BUF))
         with conn.cursor() as cur:
-            cur.execute("SELECT from_seq, to_seq, missing FROM collector_gaps ORDER BY id DESC LIMIT 1")
+            cur.execute("SELECT from_seq, to_seq, missing FROM gaps ORDER BY id DESC LIMIT 1")
             g = cur.fetchone()
         print("缺口记录:", g)
         assert g and g["missing"] == 4, "缺口检测不符合预期"
@@ -89,10 +89,10 @@ async def main() -> None:
         print("\n=== 触发抽取与入库 ===")
         await collector.flush(conn)
         with conn.cursor() as cur:
-            cur.execute("SELECT id, title, due_at, group_name, sender_name FROM notice_items ORDER BY id")
+            cur.execute("SELECT id, title, due_at, group_name, sender_name FROM items ORDER BY id")
             for r in cur.fetchall():
                 print(" 事项:", r["id"], r["title"], "|", r["due_at"], "|", r["group_name"], r["sender_name"])
-            cur.execute("SELECT count(*) AS n FROM notice_item_sources")
+            cur.execute("SELECT count(*) AS n FROM item_sources")
             print("来源记录:", cur.fetchone()["n"])
             cur.execute("SELECT prompt_tokens, output_tokens, cost_yuan FROM llm_usage ORDER BY id DESC LIMIT 1")
             print("用量:", cur.fetchone())

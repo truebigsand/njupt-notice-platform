@@ -64,7 +64,7 @@ async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60)
     source = f"alert:{key}"
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT 1 FROM system_events
+            """SELECT 1 FROM events
                WHERE source = %s AND ts > now() - make_interval(mins => %s) LIMIT 1""",
             (source, cooldown_min),
         )

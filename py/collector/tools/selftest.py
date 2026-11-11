@@ -59,7 +59,7 @@ async def main() -> None:
         print(f"=== 新入库 {saved} 项 ===")
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, title, due_at, submit_method, status FROM notice_items WHERE group_id = %s ORDER BY id",
+                "SELECT id, title, due_at, submit_method, status FROM items WHERE group_id = %s ORDER BY id",
                 (GID,),
             )
             for row in cur.fetchall():

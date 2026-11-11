@@ -99,7 +99,7 @@ async def fetch_article(client: httpx.AsyncClient, url: str, section: str) -> di
 
 def pushed_urls(conn) -> set[str]:
     with conn.cursor() as cur:
-        cur.execute("""SELECT r.url FROM reading_sends p JOIN reading_articles r ON r.id = p.reading_id
+        cur.execute("""SELECT r.url FROM sends p JOIN articles r ON r.id = p.reading_id
                        WHERE p.kind = 'daily' AND p.ok""")
         return {row["url"] for row in cur.fetchall()}
 
@@ -172,7 +172,7 @@ def render(art: dict) -> tuple[str, str]:
 
 def save_reading(conn, art: dict) -> int:
     with conn.cursor() as cur:
-        cur.execute("""INSERT INTO reading_articles (url, section, title, published_at, words, body, image_url)
+        cur.execute("""INSERT INTO articles (url, section, title, published_at, words, body, image_url)
                        VALUES (%s,%s,%s,%s,%s,%s,%s)
                        ON CONFLICT (url) DO UPDATE SET
                          section = EXCLUDED.section, title = EXCLUDED.title,
@@ -186,7 +186,7 @@ def save_reading(conn, art: dict) -> int:
 
 def mark(conn, reading_id, kind: str, ok: bool, note: str = "") -> None:
     with conn.cursor() as cur:
-        cur.execute("INSERT INTO reading_sends (reading_id, kind, ok, note) VALUES (%s,%s,%s,%s)",
+        cur.execute("INSERT INTO sends (reading_id, kind, ok, note) VALUES (%s,%s,%s,%s)",
                     (reading_id, kind, ok, note[:500]))
 
 
@@ -228,21 +228,21 @@ async def preview(conn) -> dict | None:
 
 def _sent_today(conn) -> bool:
     with conn.cursor() as cur:
-        cur.execute("SELECT 1 FROM reading_sends WHERE kind='daily' AND ok AND sent_at::date = %s LIMIT 1",
+        cur.execute("SELECT 1 FROM sends WHERE kind='daily' AND ok AND sent_at::date = %s LIMIT 1",
                     (datetime.now(TZ).date(),))
         return cur.fetchone() is not None
 
 
 def _last_attempt(conn) -> datetime | None:
     with conn.cursor() as cur:
-        cur.execute("SELECT max(sent_at) AS t FROM reading_sends WHERE kind = 'daily'")
+        cur.execute("SELECT max(sent_at) AS t FROM sends WHERE kind = 'daily'")
         row = cur.fetchone()
         return row["t"] if row and row["t"] else None
 
 
 def _alerted_today(conn) -> bool:
     with conn.cursor() as cur:
-        cur.execute("SELECT 1 FROM reading_sends WHERE kind='alert' AND sent_at::date = %s LIMIT 1",
+        cur.execute("SELECT 1 FROM sends WHERE kind='alert' AND sent_at::date = %s LIMIT 1",
                     (datetime.now(TZ).date(),))
         return cur.fetchone() is not None
 

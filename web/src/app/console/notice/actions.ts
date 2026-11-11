@@ -10,7 +10,7 @@ import { submitJob } from "@/lib/notice"
 export async function expireOverdue() {
   await requireUser()
   const n = await db.$executeRaw`
-    UPDATE notice_items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()`
+    UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()`
   revalidatePath("/console/notice")
   revalidatePath("/")
   redirect(`/console/notice?msg=${encodeURIComponent(`${n} 条已标记为过期`)}`)

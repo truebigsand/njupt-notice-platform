@@ -27,11 +27,11 @@ async def main() -> None:
     await collector.flush_batch(conn, batch("转发一下：教材选用记得在10月20号之前上教务系统选，过期就关了。", 8002, 5002, name="同学乙"))
 
     with conn.cursor() as cur:
-        cur.execute("SELECT id, title, due_at, group_name FROM notice_items ORDER BY id")
+        cur.execute("SELECT id, title, due_at, group_name FROM items ORDER BY id")
         items = cur.fetchall()
         for r in items:
             print(" 事项:", r["id"], "|", r["title"], "|", r["due_at"])
-        cur.execute("SELECT item_id, sender_name, left(snapshot, 24) AS snap FROM notice_item_sources ORDER BY id")
+        cur.execute("SELECT item_id, sender_name, left(snapshot, 24) AS snap FROM item_sources ORDER BY id")
         for r in cur.fetchall():
             print(" 来源: item", r["item_id"], "|", r["sender_name"], "|", r["snap"], "...")
     print(f"\n结论：{len(items)} 条事项，{sum(1 for _ in [0]) and ''}", "合并成功" if len(items) == 1 else "未合并（两条独立事项）")

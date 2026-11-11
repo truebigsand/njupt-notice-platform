@@ -19,7 +19,7 @@ def submit(kind: str, arg: str = "", target: str = "collector") -> int:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO job_queue (kind, arg, target) VALUES (%s, %s, %s) RETURNING id",
+                "INSERT INTO task_queue (kind, arg, target) VALUES (%s, %s, %s) RETURNING id",
                 (kind, arg, target),
             )
             jid = cur.fetchone()["id"]
@@ -34,7 +34,7 @@ def job(jid: int) -> dict | None:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, kind, arg, state, result, created_at, finished_at FROM job_queue WHERE id = %s",
+                "SELECT id, kind, arg, state, result, created_at, finished_at FROM task_queue WHERE id = %s",
                 (jid,),
             )
             return cur.fetchone()
@@ -51,9 +51,9 @@ def claim(target: str) -> dict | None:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                """UPDATE job_queue SET state = 'running', started_at = now()
+                """UPDATE task_queue SET state = 'running', started_at = now()
                    WHERE id = (
-                     SELECT id FROM job_queue WHERE state = 'queued' AND target = %s
+                     SELECT id FROM task_queue WHERE state = 'queued' AND target = %s
                      ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
                    )
                    RETURNING id, kind, arg""",
@@ -71,7 +71,7 @@ def finish(jid: int, state: str, result) -> None:
     try:
         with conn.cursor() as cur:
             cur.execute(
-                """UPDATE job_queue SET state = %s, result = %s, finished_at = now()
+                """UPDATE task_queue SET state = %s, result = %s, finished_at = now()
                    WHERE id = %s AND state = 'running'""",
                 (state, text, jid),
             )

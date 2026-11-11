@@ -25,7 +25,7 @@ export default async function GroupsPage(props: {
   const [groups, counts, job, session] = await Promise.all([
     db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }] }),
     db.$queryRaw<Array<{ group_id: bigint; n: bigint }>>`
-      SELECT group_id, count(*) AS n FROM notice_items GROUP BY group_id`,
+      SELECT group_id, count(*) AS n FROM items GROUP BY group_id`,
     jobOf(jobParam),
     auth(),
   ])

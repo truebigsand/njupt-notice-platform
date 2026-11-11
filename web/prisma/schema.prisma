@@ -17,7 +17,7 @@ model Setting {
   value     String
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  @@map("app_settings")
+  @@map("settings")
 }
 
 model channel_tests {
@@ -27,7 +27,7 @@ model channel_tests {
   ok      Boolean  @default(true)
   note    String   @default("")
 
-  @@map("monitor_channel_tests")
+  @@map("channel_tests")
 }
 
 model events {
@@ -39,10 +39,10 @@ model events {
 
   @@index([ts(sort: Desc)], map: "system_events_ts_idx")
   @@index([source, ts(sort: Desc)], map: "system_events_source_ts_idx")
-  @@map("system_events")
+  @@map("events")
 }
 
-model monitor_status {
+model probe_status {
   name       String    @id
   ok         Boolean
   note       String    @default("")
@@ -60,7 +60,7 @@ model reading_pushes {
   readings   readings? @relation(fields: [reading_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([kind, sent_at(sort: Desc)], map: "reading_sends_kind_idx")
-  @@map("reading_sends")
+  @@map("sends")
 }
 
 model readings {
@@ -75,7 +75,7 @@ model readings {
   first_seen_at  DateTime         @default(now()) @db.Timestamptz(6)
   reading_pushes reading_pushes[]
 
-  @@map("reading_articles")
+  @@map("articles")
 }
 
 // ---------- 通知 ----------
@@ -90,7 +90,7 @@ model digest_notes {
   message_id BigInt?
 
   @@index([day])
-  @@map("notice_digest_notes")
+  @@map("digest_notes")
 }
 
 model ext_inbox {
@@ -106,7 +106,7 @@ model ext_inbox {
   taken       Boolean  @default(false)
   created_at  DateTime @default(now()) @db.Timestamptz(6)
 
-  @@map("collector_inbox")
+  @@map("inbox")
 }
 
 model gaps {
@@ -119,7 +119,7 @@ model gaps {
   note        String   @default("")
 
   @@index([detected_at], map: "collector_gaps_detected_idx")
-  @@map("collector_gaps")
+  @@map("gaps")
 }
 
 model groups {
@@ -133,7 +133,7 @@ model groups {
   platform String   @default("qq")
   room_id  String?
 
-  @@map("notice_groups")
+  @@map("groups")
 }
 
 model heartbeat {
@@ -146,7 +146,7 @@ model heartbeat {
   source             String    @default("")
   disconnected_since DateTime? @db.Timestamptz(6)
 
-  @@map("collector_heartbeats")
+  @@map("heartbeats")
 }
 
 model item_files {
@@ -163,7 +163,7 @@ model item_files {
 
   @@unique([message_id, name], map: "notice_item_files_unique_idx")
   @@index([item_id], map: "notice_item_files_item_idx")
-  @@map("notice_item_files")
+  @@map("item_files")
 }
 
 model item_sources {
@@ -180,7 +180,7 @@ model item_sources {
 
   @@unique([item_id, message_id])
   @@index([message_id], map: "notice_item_sources_message_idx")
-  @@map("notice_item_sources")
+  @@map("item_sources")
 }
 
 model items {
@@ -210,7 +210,7 @@ model items {
   @@index([group_id, created_at(sort: Desc)], map: "notice_items_group_idx")
   @@index([status, due_at], map: "notice_items_status_due_idx")
   @@index([status, created_at(sort: Desc)], map: "notice_items_status_created_idx")
-  @@map("notice_items")
+  @@map("items")
 }
 
 model jobs {
@@ -229,7 +229,7 @@ model jobs {
 
   @@index([created_at(sort: Desc)], map: "job_queue_created_idx")
   @@index([target, state, id], map: "job_queue_target_state_idx")
-  @@map("job_queue")
+  @@map("task_queue")
 }
 
 model llm_usage {
@@ -259,5 +259,5 @@ model pushes {
 
   @@index([item_id, kind], map: "notice_pushes_item_kind_idx")
   @@index([kind, sent_at(sort: Desc)], map: "notice_pushes_kind_sent_idx")
-  @@map("notice_pushes")
+  @@map("pushes")
 }

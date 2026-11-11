@@ -46,10 +46,10 @@ async def main() -> None:
 
     conn = db.connect()
     with conn.cursor() as cur:
-        cur.execute("SELECT id, source, last_seen_at, connected, disconnected_since FROM collector_heartbeats ORDER BY id")
+        cur.execute("SELECT id, source, last_seen_at, connected, disconnected_since FROM heartbeats ORDER BY id")
         for r in cur.fetchall():
             print(f"心跳 #{r['id']} {r['source']}: 最近 {r['last_seen_at']:%H:%M:%S} 连接={r['connected']} 断开起于={r['disconnected_since']}")
-        cur.execute("SELECT id, enabled, last_seq FROM notice_groups")
+        cur.execute("SELECT id, enabled, last_seq FROM groups")
         for r in cur.fetchall():
             print(f"白名单 {r['id']} 启用={r['enabled']} 最后序号={r['last_seq']}")
 

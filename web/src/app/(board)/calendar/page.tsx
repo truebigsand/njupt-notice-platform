@@ -24,8 +24,8 @@ function weekdayOf(key: string): string {
 
 export default async function CalendarPage() {
   const rows = await db.$queryRaw<Row[]>`
-    SELECT i.id, i.title, i.due_at, i.group_name, i.status FROM notice_items i
-    WHERE NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled)
+    SELECT i.id, i.title, i.due_at, i.group_name, i.status FROM items i
+    WHERE NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled)
       AND i.due_at IS NOT NULL AND i.status IN ('new', 'expired')
     ORDER BY i.due_at`
 

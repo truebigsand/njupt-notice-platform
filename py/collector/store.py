@@ -18,20 +18,20 @@ TZ = ZoneInfo("Asia/Shanghai")
 
 def whitelist(conn) -> tuple[dict[int, str], dict[int, int]]:
     with conn.cursor() as cur:
-        cur.execute("SELECT id, name, last_seq FROM notice_groups WHERE enabled ORDER BY id")
+        cur.execute("SELECT id, name, last_seq FROM groups WHERE enabled ORDER BY id")
         rows = cur.fetchall()
     return ({r["id"]: r["name"] for r in rows}, {r["id"]: r["last_seq"] for r in rows if r["last_seq"] is not None})
 
 
 def set_last_seq(conn, gid: int, seq: int) -> None:
     with conn.cursor() as cur:
-        cur.execute("UPDATE notice_groups SET last_seq = %s WHERE id = %s", (seq, gid))
+        cur.execute("UPDATE groups SET last_seq = %s WHERE id = %s", (seq, gid))
 
 
 def ensure_groups(conn, ids) -> None:
     with conn.cursor() as cur:
         for gid in ids:
-            cur.execute("INSERT INTO notice_groups (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (gid,))
+            cur.execute("INSERT INTO groups (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (gid,))
 
 
 # ---------------------------------------------------------------- 相似度
@@ -62,7 +62,7 @@ def similar_item(conn, topic: str, due) -> int | None:
         return None
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT id, topic FROM notice_items
+            """SELECT id, topic FROM items
                WHERE created_at > now() - interval '60 days'
                  AND coalesce(due_at::date, date '1970-01-01') = coalesce(%s::date, date '1970-01-01')
                ORDER BY id DESC LIMIT 200""",
@@ -80,7 +80,7 @@ def recent_candidates(conn) -> list[dict]:
     """交给抽取环节的待办事项：近期未完成/已过期的，供模型判断更新还是新建。"""
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT id, title, topic, due_at, submit_method, detail, group_name FROM notice_items
+            """SELECT id, title, topic, due_at, submit_method, detail, group_name FROM items
                WHERE created_at > now() - interval '60 days' AND status IN ('new', 'expired')
                ORDER BY id DESC LIMIT 80"""
         )
@@ -91,7 +91,7 @@ def settled_candidates(conn) -> list[dict]:
     """已完成/已忽略的事项：只给 id 与标题，让模型认出「这件事已经做过」，别为它新建条目。"""
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT id, title, topic, status FROM notice_items
+            """SELECT id, title, topic, status FROM items
                WHERE status IN ('done', 'ignored')
                  AND coalesce(updated_at, created_at) > now() - interval '60 days'
                ORDER BY updated_at DESC LIMIT 40"""
@@ -169,7 +169,7 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
             if existing is None and isinstance(eid, int):
                 with conn.cursor() as cur:
                     cur.execute(
-                        """SELECT id, title, topic, status FROM notice_items WHERE id = %s AND status IN ('done', 'ignored')""",
+                        """SELECT id, title, topic, status FROM items WHERE id = %s AND status IN ('done', 'ignored')""",
                         (eid,),
                     )
                     settled = cur.fetchone()
@@ -178,7 +178,7 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
                 topic_item.setdefault(topic, item_id)
                 with conn.cursor() as cur:
                     cur.execute(
-                        """INSERT INTO notice_item_sources (item_id, group_id, group_name, sender_name, message_id, message_time, snapshot)
+                        """INSERT INTO item_sources (item_id, group_id, group_name, sender_name, message_id, message_time, snapshot)
                            VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (item_id, message_id) DO NOTHING""",
                         (item_id, src["group_id"], src["group_name"], src["sender_name"],
                          src.get("message_id"), msg_time, src["text"]),
@@ -201,11 +201,11 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
                     # 新指纹若已被别的事项占用就保留原值：硬写会违反唯一约束，把整批事务带回滚。
                     # 已过期的事项如果新截止还没到，改回待办——延期通知是最常见的一类。
                     cur.execute(
-                        """UPDATE notice_items
+                        """UPDATE items
                               SET title = %s, topic = %s, due_at = %s, detail = %s,
                                   submit_method = %s,
                                   fingerprint = CASE WHEN EXISTS (
-                                      SELECT 1 FROM notice_items WHERE fingerprint = %s AND id <> %s
+                                      SELECT 1 FROM items WHERE fingerprint = %s AND id <> %s
                                     ) THEN fingerprint ELSE %s END,
                                   status = CASE WHEN status = 'expired' AND %s::timestamptz > now()
                                                 THEN 'new' ELSE status END,
@@ -215,7 +215,7 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
                          new_f, item_id, new_f, new_due, item_id),
                     )
                     cur.execute(
-                        """INSERT INTO system_events (level, source, message)
+                        """INSERT INTO events (level, source, message)
                            VALUES ('info', 'item-edit', %s)""",
                         (json.dumps({
                             "id": item_id, "before": {
@@ -234,7 +234,7 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
             if item_id is None and mid is not None:
                 with conn.cursor() as cur:
                     cur.execute(
-                        """SELECT s.item_id FROM notice_item_sources s JOIN notice_items i ON i.id = s.item_id
+                        """SELECT s.item_id FROM item_sources s JOIN items i ON i.id = s.item_id
                            WHERE s.message_id = %s AND i.created_at < %s LIMIT 1""",
                         (mid, started),
                     )
@@ -242,13 +242,13 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
                 item_id = row["item_id"] if row else None
             if item_id is None:
                 with conn.cursor() as cur:
-                    cur.execute("SELECT id FROM notice_items WHERE fingerprint = %s", (f,))
+                    cur.execute("SELECT id FROM items WHERE fingerprint = %s", (f,))
                     row = cur.fetchone()
                 item_id = row["id"] if row else similar_item(conn, topic, due)
             if item_id is None:
                 with conn.cursor() as cur:
                     cur.execute(
-                        """INSERT INTO notice_items (fingerprint, topic, title, snapshot, group_id, group_name, sender_id, sender_name,
+                        """INSERT INTO items (fingerprint, topic, title, snapshot, group_id, group_name, sender_id, sender_name,
                                               due_at, submit_method, detail, attachments, confidence, message_id, message_time)
                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                            RETURNING id""",
@@ -262,11 +262,11 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
                 saved += 1
             if due is not None:
                 with conn.cursor() as cur:  # 合并到旧事项时，补上原来没有的截止时间
-                    cur.execute("UPDATE notice_items SET due_at = %s WHERE id = %s AND due_at IS NULL", (due, item_id))
+                    cur.execute("UPDATE items SET due_at = %s WHERE id = %s AND due_at IS NULL", (due, item_id))
             topic_item.setdefault(topic, item_id)
             with conn.cursor() as cur:
                 cur.execute(
-                    """INSERT INTO notice_item_sources (item_id, group_id, group_name, sender_name, message_id, message_time, snapshot)
+                    """INSERT INTO item_sources (item_id, group_id, group_name, sender_name, message_id, message_time, snapshot)
                        VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (item_id, message_id) DO NOTHING""",
                     (
                         item_id, src["group_id"], src["group_name"], src["sender_name"], src.get("message_id"),
@@ -279,7 +279,7 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
                 blob = f.get("blob") or b""
                 with conn.cursor() as cur:
                     cur.execute(
-                        """INSERT INTO notice_item_files (item_id, message_id, group_id, name, size, summary, content)
+                        """INSERT INTO item_files (item_id, message_id, group_id, name, size, summary, content)
                            VALUES (%s,%s,%s,%s,%s,%s,%s)
                            ON CONFLICT (message_id, name) DO NOTHING""",
                         (topic_item.get(belongs.get(f["name"], "")), m.get("message_id"), m["group_id"],
@@ -302,7 +302,7 @@ def save(conn, batch: list[dict], items: list[dict], notes: list[dict], files: l
             src = batch[idx] if isinstance(idx, int) and 0 <= idx < len(batch) else batch[0]
             with conn.cursor() as cur:
                 cur.execute(
-                    """INSERT INTO notice_digest_notes (day, group_id, group_name, note, message_id)
+                    """INSERT INTO digest_notes (day, group_id, group_name, note, message_id)
                        VALUES (%s,%s,%s,%s,%s)""",
                     (
                         datetime.strptime(src["time"], "%Y-%m-%d %H:%M:%S").date(),

@@ -25,7 +25,7 @@ export default async function NoticeBoardPage(props: {
   const [beats, gapSummary, gapRows, alerts, overdue, month, days, job] = await Promise.all([
     db.heartbeat.findMany({ orderBy: { id: "asc" } }),
     db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
-      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM collector_gaps
+      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
       WHERE detected_at > now() - interval '24 hours'`,
     db.gaps.findMany({ orderBy: { detected_at: "desc" }, take: 5 }),
     db.events.findMany({
@@ -34,8 +34,8 @@ export default async function NoticeBoardPage(props: {
       take: 3,
     }),
     db.$queryRaw<Array<{ n: bigint }>>`
-      SELECT count(*) AS n FROM notice_items
-      WHERE NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = notice_items.group_id AND NOT g.enabled)
+      SELECT count(*) AS n FROM items
+      WHERE NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = items.group_id AND NOT g.enabled)
         AND status = 'new' AND due_at < now()`,
     db.$queryRaw<Array<Record<string, unknown>>>`
       SELECT coalesce(sum(cost_yuan), 0) AS cost, count(*) AS calls,

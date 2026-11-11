@@ -34,13 +34,13 @@ def beat(conn, hid: int, source: str, bot_uin=None, connected: bool = False, not
     """
     with conn.cursor() as cur:
         cur.execute(
-            """INSERT INTO collector_heartbeats (id, source, last_seen_at, bot_uin, connected, note, disconnected_since)
+            """INSERT INTO heartbeats (id, source, last_seen_at, bot_uin, connected, note, disconnected_since)
                VALUES (%s,%s,now(),%s,%s,%s,CASE WHEN %s THEN NULL ELSE now() END)
                ON CONFLICT (id) DO UPDATE
                  SET source = EXCLUDED.source, last_seen_at = now(), bot_uin = EXCLUDED.bot_uin,
                      connected = EXCLUDED.connected, note = EXCLUDED.note,
                      disconnected_since = CASE WHEN EXCLUDED.connected THEN NULL
-                                               ELSE COALESCE(collector_heartbeats.disconnected_since, now()) END""",
+                                               ELSE COALESCE(heartbeats.disconnected_since, now()) END""",
             (hid, source, bot_uin, connected, note, connected),
         )
 
@@ -48,12 +48,12 @@ def beat(conn, hid: int, source: str, bot_uin=None, connected: bool = False, not
 def touch_message(conn) -> None:
     """采集端每收到一条消息就更新一次，控制台据此判断链路是否还有流量。"""
     with conn.cursor() as cur:
-        cur.execute("UPDATE collector_heartbeats SET last_message_at = now() WHERE id = 1")
+        cur.execute("UPDATE heartbeats SET last_message_at = now() WHERE id = 1")
 
 
 def log(conn, level: str, source: str, message: str) -> None:
     with conn.cursor() as cur:
-        cur.execute("INSERT INTO system_events (level, source, message) VALUES (%s, %s, %s)",
+        cur.execute("INSERT INTO events (level, source, message) VALUES (%s, %s, %s)",
                     (level, source, message[:2000]))
 
 

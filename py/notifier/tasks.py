@@ -48,7 +48,7 @@ def _line(it) -> str:
 def _mark(conn, item_id, channel, kind, ok, note=""):
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO notice_pushes (item_id, channel, kind, ok, note) VALUES (%s,%s,%s,%s,%s)",
+            "INSERT INTO pushes (item_id, channel, kind, ok, note) VALUES (%s,%s,%s,%s,%s)",
             (item_id, channel, kind, ok, note[:500]),
         )
 
@@ -58,15 +58,15 @@ async def hourly(conn) -> None:
     with conn.cursor() as cur:
         cur.execute(
             """SELECT i.id, i.title, i.topic, i.due_at, i.group_name, i.group_id, i.detail
-               FROM notice_items i
+               FROM items i
                WHERE i.status = 'new' AND i.created_at > now() - interval '7 days'
-                 AND NOT EXISTS (SELECT 1 FROM notice_pushes p WHERE p.item_id = i.id AND p.kind = 'new' AND p.ok)
+                 AND NOT EXISTS (SELECT 1 FROM pushes p WHERE p.item_id = i.id AND p.kind = 'new' AND p.ok)
                ORDER BY i.due_at NULLS LAST, i.id LIMIT 20"""
         )
         rows = cur.fetchall()
         if not rows:
             return
-        cur.execute("SELECT 1 FROM notice_pushes WHERE kind = 'new' AND sent_at > now() - interval '55 minutes' LIMIT 1")
+        cur.execute("SELECT 1 FROM pushes WHERE kind = 'new' AND sent_at > now() - interval '55 minutes' LIMIT 1")
         if cur.fetchone():
             return
     text = f"📌 通知平台 · {len(rows)} 条新事项\n\n" + "\n\n".join(_line(r) for r in rows)
@@ -87,7 +87,7 @@ async def due_reminders(conn) -> None:
     with conn.cursor() as cur:
         cur.execute(
             """SELECT id, title, topic, due_at, group_name, group_id, detail, updated_at, created_at
-               FROM notice_items WHERE status = 'new' AND due_at IS NOT NULL
+               FROM items WHERE status = 'new' AND due_at IS NOT NULL
                AND due_at BETWEEN now() AND now() + interval '80 hours' ORDER BY due_at"""
         )
         rows = cur.fetchall()
@@ -108,7 +108,7 @@ async def due_reminders(conn) -> None:
             # 再加 6 小时冷却：改说明文字、被同一条消息再次并单都会刷新 updated_at，
             # 没有这个下限就会把同一档提醒重复发出去。
             cur.execute(
-                """SELECT 1 FROM notice_pushes WHERE item_id = %s AND kind = %s
+                """SELECT 1 FROM pushes WHERE item_id = %s AND kind = %s
                      AND sent_at >= %s
                      AND sent_at > now() - interval '6 hours'
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
@@ -139,7 +139,7 @@ async def digest(conn) -> None:
     with conn.cursor() as cur:
         # 成功过就不再发；失败过的 20 分钟内不重试，避免每轮都打一遍推送通道
         cur.execute(
-            """SELECT 1 FROM notice_pushes WHERE kind = 'digest' AND sent_at::date = %s
+            """SELECT 1 FROM pushes WHERE kind = 'digest' AND sent_at::date = %s
                  AND (ok OR sent_at > now() - interval '20 minutes') LIMIT 1""",
             (today,),
         )
@@ -147,22 +147,22 @@ async def digest(conn) -> None:
             return
         cur.execute(
             """SELECT id, title, topic, due_at, group_name, group_id, detail
-               FROM notice_items WHERE status = 'new' AND created_at::date = %s
+               FROM items WHERE status = 'new' AND created_at::date = %s
                ORDER BY due_at NULLS LAST, id""",
             (today,),
         )
         items = cur.fetchall()
-        cur.execute("SELECT day, group_name, note, ts FROM notice_digest_notes WHERE day = %s ORDER BY ts", (today,))
+        cur.execute("SELECT day, group_name, note, ts FROM digest_notes WHERE day = %s ORDER BY ts", (today,))
         notes = cur.fetchall()
         cur.execute(
-            "SELECT group_id, sum(missing) AS n FROM collector_gaps WHERE detected_at::date = %s GROUP BY group_id ORDER BY 1",
+            "SELECT group_id, sum(missing) AS n FROM gaps WHERE detected_at::date = %s GROUP BY group_id ORDER BY 1",
             (today,),
         )
         gap_rows = cur.fetchall()
     if not items and not notes and not gap_rows:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO system_events (level, source, message) VALUES ('info','digest',%s)",
+                "INSERT INTO events (level, source, message) VALUES ('info','digest',%s)",
                 (f"{today} 无新事项与动态，不发送摘要",),
             )
         return
@@ -182,7 +182,7 @@ async def digest(conn) -> None:
     ok, note = await push_qq("\n".join(parts))
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO notice_pushes (item_id, channel, kind, ok, note) VALUES (NULL,'qq','digest',%s,%s)",
+            "INSERT INTO pushes (item_id, channel, kind, ok, note) VALUES (NULL,'qq','digest',%s,%s)",
             (ok, note if not ok else ""),
         )
     print(f"[digest] {len(items)} 事项 / {len(notes)} 动态 → {'成功' if ok else '失败: ' + note}", flush=True)
@@ -190,21 +190,21 @@ async def digest(conn) -> None:
 
 async def expire(conn) -> None:
     with conn.cursor() as cur:
-        cur.execute("UPDATE notice_items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()")
+        cur.execute("UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()")
         if cur.rowcount:
             print(f"[expire] {cur.rowcount} 条已过期", flush=True)
         # 采集端或 worker 没接住的任务，超时判失败；已开始的看 started_at，没开始的看 created_at
         cur.execute(
-            """UPDATE job_queue SET state = 'failed', result = '没有被执行（执行方可能不在线）', finished_at = now()
+            """UPDATE task_queue SET state = 'failed', result = '没有被执行（执行方可能不在线）', finished_at = now()
                WHERE state = 'queued' AND created_at < now() - interval '10 minutes'
                   OR state = 'running' AND coalesce(started_at, created_at) < now() - interval '30 minutes'"""
         )
-        cur.execute("DELETE FROM job_queue WHERE created_at < now() - interval '30 days'")
+        cur.execute("DELETE FROM task_queue WHERE created_at < now() - interval '30 days'")
         # 事项保留期：按 config 的 retention.items_months 清理已完成/已忽略的旧条目
         months = int((CFG.get("retention") or {}).get("items_months") or 0)
         if months > 0:
             cur.execute(
-                """DELETE FROM notice_items
+                """DELETE FROM items
                    WHERE status IN ('done', 'ignored')
                      AND coalesce(updated_at, created_at) < now() - make_interval(months => %s)""",
                 (months,),
@@ -212,7 +212,7 @@ async def expire(conn) -> None:
             if cur.rowcount:
                 print(f"[expire] 清理 {cur.rowcount} 条过期事项", flush=True)
         # 事件表只留三个月：采集端断线的同一条告警能刷上百行，不清理会一直涨
-        cur.execute("DELETE FROM system_events WHERE ts < now() - interval '90 days'")
+        cur.execute("DELETE FROM events WHERE ts < now() - interval '90 days'")
         if cur.rowcount:
             print(f"[expire] 清理 {cur.rowcount} 条过期事件", flush=True)
 
@@ -220,7 +220,7 @@ async def expire(conn) -> None:
 async def check_collector(conn) -> None:
     """采集端心跳停止或长时间连不上 QQ 时告警。"""
     with conn.cursor() as cur:
-        cur.execute("SELECT * FROM collector_heartbeats WHERE id = 1")
+        cur.execute("SELECT * FROM heartbeats WHERE id = 1")
         beat = cur.fetchone()
     if not beat:
         return
@@ -248,7 +248,7 @@ async def check_push(conn) -> None:
     with conn.cursor() as cur:
         cur.execute(
             """SELECT count(*) AS n, count(*) FILTER (WHERE NOT ok) AS bad
-               FROM notice_pushes WHERE sent_at > now() - interval '1 hour'"""
+               FROM pushes WHERE sent_at > now() - interval '1 hour'"""
         )
         row = cur.fetchone()
     if not row or not row["n"] or row["bad"] < 2 or row["bad"] < row["n"]:

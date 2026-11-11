@@ -69,7 +69,7 @@ def reload_settings() -> None:
             connect_timeout=5, autocommit=True,
             target_session_attrs=os.environ.get("PGTARGETSESSIONATTRS", "read-write"),
         ) as conn, conn.cursor() as cur:
-            cur.execute("SELECT key, value FROM app_settings")
+            cur.execute("SELECT key, value FROM settings")
             rows = cur.fetchall()
     except Exception:
         return

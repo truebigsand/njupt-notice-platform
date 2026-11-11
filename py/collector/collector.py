@@ -106,7 +106,7 @@ def on_message(conn, ev: dict) -> None:
     try:
         if learned:
             with conn.cursor() as cur:
-                cur.execute("UPDATE notice_groups SET name = %s WHERE id = %s AND coalesce(name, '') = ''",
+                cur.execute("UPDATE groups SET name = %s WHERE id = %s AND coalesce(name, '') = ''",
                             (ev["group_name"], gid))
         # 实测：message_seq 等于 message_id，逐条递增的序号是 real_seq
         seq = ev.get("real_seq")
@@ -118,7 +118,7 @@ def on_message(conn, ev: dict) -> None:
             if last is not None and seq - last > 1:
                 with conn.cursor() as cur:
                     cur.execute(
-                        "INSERT INTO collector_gaps (group_id, from_seq, to_seq, missing, note) VALUES (%s,%s,%s,%s,%s)",
+                        "INSERT INTO gaps (group_id, from_seq, to_seq, missing, note) VALUES (%s,%s,%s,%s,%s)",
                         (gid, last, seq, seq - last - 1, "序号跳变"),
                     )
             LAST_SEQ[gid] = seq
@@ -129,7 +129,7 @@ def on_message(conn, ev: dict) -> None:
 
 
 def park_to_inbox(batch: list[dict], reason: str) -> None:
-    """多次重试仍失败的批次落到 collector_inbox，供人工重放，不让它悄悄消失。
+    """多次重试仍失败的批次落到 inbox，供人工重放，不让它悄悄消失。
 
     自己开连接：走到这一步多半是因为库连不上，复用出问题的连接会一条都写不进去。
     """
@@ -147,7 +147,7 @@ def park_to_inbox(batch: list[dict], reason: str) -> None:
             try:
                 with conn.cursor() as cur:
                     cur.execute(
-                        """INSERT INTO collector_inbox (platform, room_id, room_name, sender_id, sender_name, sent_at, text, files)
+                        """INSERT INTO inbox (platform, room_id, room_name, sender_id, sender_name, sent_at, text, files)
                            VALUES ('qq', %s, %s, %s, %s, %s, %s, %s)""",
                         (
                             str(m.get("group_id") or ""), m.get("group_name") or "",
@@ -276,7 +276,7 @@ async def beats() -> None:
 async def sync_groups(conn, extra: str | None) -> str:
     """按群号取群名与人数回填。名称为空的群会自动补，指令里的群号另外补一次。"""
     with conn.cursor() as cur:
-        cur.execute("SELECT id FROM notice_groups WHERE coalesce(name, '') = ''")
+        cur.execute("SELECT id FROM groups WHERE coalesce(name, '') = ''")
         todo = [r["id"] for r in cur.fetchall()]
     if extra and str(extra).lstrip("-").isdigit() and int(extra) not in todo:
         todo.append(int(extra))
@@ -301,7 +301,7 @@ async def sync_groups(conn, extra: str | None) -> str:
                 continue
             with conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE notice_groups SET name = %s, members = %s WHERE id = %s",
+                    "UPDATE groups SET name = %s, members = %s WHERE id = %s",
                     (data.get("group_name") or "", data.get("member_count"), gid),
                 )
             db.log(conn, "info", "group", f"群 {gid} 已同步：{data.get('group_name')}（{data.get('member_count')} 人）")

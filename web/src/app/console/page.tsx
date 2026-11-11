@@ -30,10 +30,10 @@ export default async function ConsoleOverviewPage() {
   await connection()
 
   const [probes, beats, gaps, newItems, pushes, tests, events] = await Promise.all([
-    db.monitor_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
+    db.probe_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
     db.heartbeat.findMany({ orderBy: { id: "asc" } }),
     db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
-      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM collector_gaps
+      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
       WHERE detected_at > now() - interval '24 hours'`,
     db.items.count({ where: { status: "new" } }).catch(() => null),
     db.reading_pushes.findMany({

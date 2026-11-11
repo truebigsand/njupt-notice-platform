@@ -38,7 +38,7 @@ export default async function MonitorPage() {
   await connection()
 
   const [probes, dbStat, counts, failedJobs] = await Promise.all([
-    db.monitor_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
+    db.probe_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
     db
       .$queryRaw<Array<{ size: bigint; tables: bigint; conns: bigint; version: string }>>`
         SELECT pg_database_size(current_database()) AS size,

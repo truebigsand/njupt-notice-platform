@@ -36,11 +36,11 @@ async def job_reanalyze(conn, arg: str) -> str:
     """拿这条事项的原始消息重跑一遍抽取，把新结果写回同一条事项。"""
     item_id = int(arg)
     with conn.cursor() as cur:
-        cur.execute("SELECT * FROM notice_items WHERE id = %s", (item_id,))
+        cur.execute("SELECT * FROM items WHERE id = %s", (item_id,))
         it = cur.fetchone()
-        cur.execute("SELECT * FROM notice_item_sources WHERE item_id = %s ORDER BY message_time LIMIT 1", (item_id,))
+        cur.execute("SELECT * FROM item_sources WHERE item_id = %s ORDER BY message_time LIMIT 1", (item_id,))
         src = cur.fetchone()
-        cur.execute("SELECT name, content FROM notice_item_files WHERE item_id = %s AND content IS NOT NULL", (item_id,))
+        cur.execute("SELECT name, content FROM item_files WHERE item_id = %s AND content IS NOT NULL", (item_id,))
         blobs = cur.fetchall()
     if not it or not src:
         return "这条事项没有可用的来源消息"
@@ -78,10 +78,10 @@ async def job_reanalyze(conn, arg: str) -> str:
     with conn.cursor() as cur:
         # 指纹撞车时保留原值，否则唯一约束会让整个重分析任务失败
         cur.execute(
-            """UPDATE notice_items SET title = %s, topic = %s, due_at = %s, submit_method = %s, detail = %s,
+            """UPDATE items SET title = %s, topic = %s, due_at = %s, submit_method = %s, detail = %s,
                       attachments = %s, confidence = %s,
                       fingerprint = CASE WHEN EXISTS (
-                          SELECT 1 FROM notice_items WHERE fingerprint = %s AND id <> %s
+                          SELECT 1 FROM items WHERE fingerprint = %s AND id <> %s
                         ) THEN fingerprint ELSE %s END,
                       updated_at = now() WHERE id = %s""",
             (
@@ -153,7 +153,7 @@ def watch_jobs(loop) -> None:
                     try:
                         with conn2.cursor() as cur:  # 只认还没被领走的，避免重复执行
                             cur.execute(
-                                """UPDATE job_queue SET state = 'running', started_at = now()
+                                """UPDATE task_queue SET state = 'running', started_at = now()
                                    WHERE id = %s AND state = 'queued' AND target = 'collector'
                                    RETURNING id, kind, arg""",
                                 (jid,),

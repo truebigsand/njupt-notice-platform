@@ -1,6 +1,6 @@
 """探活自检：探活任务自己挂了、卡了、被删了，它自己发不出告警，由这里兜。
 
-判据是 monitor_status 里最新一轮的时间：探活每 2 分钟一轮，超过 15 分钟没有新数据就说明那条链路断了。
+判据是 probe_status 里最新一轮的时间：探活每 2 分钟一轮，超过 15 分钟没有新数据就说明那条链路断了。
 """
 
 from __future__ import annotations
@@ -18,9 +18,9 @@ ALERT_EVERY_MIN = 60    # 失联告警最多每小时一条
 
 def snapshot() -> dict:
     with db.connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT * FROM monitor_status ORDER BY ok, name")
+        cur.execute("SELECT * FROM probe_status ORDER BY ok, name")
         rows = cur.fetchall()
-        cur.execute("SELECT max(checked_at) AS at FROM monitor_status")
+        cur.execute("SELECT max(checked_at) AS at FROM probe_status")
         at = cur.fetchone()["at"]
     age = int((datetime.now(timezone.utc) - at).total_seconds()) if at else None
     return {"rows": rows, "bad": [r for r in rows if not r["ok"]], "at": at,
@@ -29,7 +29,7 @@ def snapshot() -> dict:
 
 def _alerted_recently() -> bool:
     with db.connect() as conn, conn.cursor() as cur:
-        cur.execute("""SELECT 1 FROM system_events
+        cur.execute("""SELECT 1 FROM events
                        WHERE source = 'monitor' AND ts > now() - make_interval(mins => %s)
                        LIMIT 1""", (ALERT_EVERY_MIN,))
         return cur.fetchone() is not None

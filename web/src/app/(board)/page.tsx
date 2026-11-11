@@ -45,7 +45,7 @@ export default async function BoardListPage(props: {
 
   // 用字符串拼 SQL + 参数数组：Prisma.sql 片段在 Next 打包分块后会丢类型，
   // 被当成 jsonb 绑定参数传下去（WHERE $1 / ORDER BY $2），这里不依赖它。
-  const conds = ["NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled)", "i.status = $1"]
+  const conds = ["NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled)", "i.status = $1"]
   const params: unknown[] = [status]
   if (group) {
     params.push(group)
@@ -67,13 +67,13 @@ export default async function BoardListPage(props: {
   const [items, groups, counts, job] = await Promise.all([
     db.$queryRawUnsafe<Item[]>(
       `SELECT i.id, i.title, i.detail, i.status, i.group_id, i.group_name, i.sender_name, i.due_at, i.created_at
-       FROM notice_items i WHERE ${conds.join(" AND ")} ORDER BY ${order}, i.id DESC LIMIT 500`,
+       FROM items i WHERE ${conds.join(" AND ")} ORDER BY ${order}, i.id DESC LIMIT 500`,
       ...params,
     ),
     db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }], select: { id: true, name: true } }),
     db.$queryRaw<Array<{ status: string; n: bigint }>>`
-      SELECT i.status, count(*) AS n FROM notice_items i
-      WHERE NOT EXISTS (SELECT 1 FROM notice_groups g WHERE g.id = i.group_id AND NOT g.enabled) GROUP BY i.status`,
+      SELECT i.status, count(*) AS n FROM items i
+      WHERE NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled) GROUP BY i.status`,
     jobOf(sp.job),
   ])
 
