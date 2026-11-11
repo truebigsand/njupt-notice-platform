@@ -99,7 +99,7 @@ export default async function MonitorPage() {
         <CardHeader>
           <CardTitle>探活总览</CardTitle>
           <CardDescription>
-            数据由采集端主机上的探活脚本每两分钟上报一次，超过 {STALE_MIN} 分钟没上报视为失联。
+            集群里的探活任务每两分钟跑一轮，超过 {STALE_MIN} 分钟没有新结果视为失联。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
@@ -119,8 +119,8 @@ export default async function MonitorPage() {
             {stale ? (
               <p className="text-destructive">
                 超过 {STALE_MIN} 分钟没有新的探活数据，上面是 {fmt(checkedAt)} 的旧结果，不代表此刻状态。
-                在采集端主机上执行 <code className="rounded bg-muted px-1 py-0.5 text-xs">systemctl status njupt-watchdog.timer</code>
-            ，看日志用 <code className="rounded bg-muted px-1 py-0.5 text-xs">journalctl -u njupt-watchdog -n 30</code>。
+                查任务用 <code className="rounded bg-muted px-1 py-0.5 text-xs">kubectl -n njupt get cronjob njupt-watchdog</code>
+            ，单次日志用 <code className="rounded bg-muted px-1 py-0.5 text-xs">kubectl -n njupt logs job/&lt;名字&gt;</code>。
               </p>
             ) : bad.length > 0 ? (
               <p className="text-destructive">

@@ -20,7 +20,7 @@ const JOB_KINDS: Record<string, string> = {
   whitelist: "刷新白名单",
   "reading.preview": "预览读报",
   "reading.send": "发送读报",
-  "reading.by_url": "按链接发送",
+  "reading.url": "按链接发送",
 }
 
 const CHANNELS: Record<string, string> = { qq: "QQ", mail: "邮件" }

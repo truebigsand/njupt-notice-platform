@@ -20,8 +20,9 @@ fi
 sync_src() {
   tar -czf - \
     --exclude='web/node_modules' --exclude='web/.next' --exclude='web/config' \
-    --exclude='web/.env' --exclude='web/src/generated' --exclude='__pycache__' \
-    web py docker deploy \
+    --exclude='web/.env' --exclude='web/.env.local' --exclude='web/src/generated' \
+    --exclude='web/tsconfig.tsbuildinfo' --exclude='__pycache__' --exclude='*.pyc' \
+    web py docker deploy .dockerignore \
     | ssh "$NODE_B" "rm -rf /root/njupt-build && mkdir -p /root/njupt-build && tar -xzf - -C /root/njupt-build"
 }
 

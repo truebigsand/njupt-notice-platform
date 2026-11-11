@@ -55,7 +55,8 @@ export default async function ConsoleOverviewPage() {
   const beatBad = beats.filter((row) => {
     const age = secondsSince(row.last_seen_at)
     if (row.id === 1) return age === null || age > 600 || Boolean(row.disconnected_since)
-    return (age ?? 0) > 360
+    // 定时任务每 5 分钟一轮，加上调度延迟，判异常要留出两轮以上的余量
+    return (age ?? 0) > 720
   })
   const gapCount = Number(gaps[0]?.n ?? 0)
 

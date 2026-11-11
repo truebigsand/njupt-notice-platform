@@ -37,10 +37,12 @@ Python 侧：
 ```bash
 cd py
 uv sync
-NJUPT_CONFIG_DIR=<含 config.toml 的目录> python -m collector      # 采集端
-python -m notifier                                               # 推送循环
-python -m worker                                                 # 任务消费者
-python -m jobs.reading --once                                    # 读报一轮
+export NJUPT_CONFIG_DIR=../notice   # 指向含 config.toml 的目录
+python -m collector          # 采集端
+python -m notifier           # 推送循环
+python -m worker             # 任务消费者
+python -m jobs.reading --once # 读报一轮
+python -m jobs.watchdog --once  # 探活一轮
 ```
 
 ## 约定

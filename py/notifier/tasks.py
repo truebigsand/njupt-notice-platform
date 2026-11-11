@@ -20,7 +20,7 @@ def _cfg(name: str, default):
     return (CFG.get("notify") or {}).get(name, default)
 
 
-BOARD = _cfg("board_url", "") or "http://127.0.0.1:8098"
+BOARD = _cfg("board_url", "") or "http://njupt-web-internal:8100"
 
 
 async def push_qq(text: str) -> tuple[bool, str]:

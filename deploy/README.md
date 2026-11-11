@@ -8,7 +8,7 @@
 |---|---|
 | `docker/web.Dockerfile` | 站点镜像：Node + Next standalone |
 | `docker/worker.Dockerfile` | 后台镜像：Python（读报/监测/通知循环/任务 worker） |
-| `deploy/k8s/` | 命名空间、web、worker、两个定时任务、通知循环 |
+| `deploy/k8s/` | 命名空间、web、worker、三个定时任务（读报 / 监测自检 / 探活）、通知循环 |
 | `deploy/configmaps.sh` | 把 `/opt/njupt/config/config.toml` 同步成 ConfigMap |
 | `deploy/build.sh` | 在 node-b 构建两个镜像并导入 k3s 的 containerd |
 | `deploy/apply.sh` | 在 node-b 替换镜像标签并下发清单 |
@@ -85,10 +85,11 @@ node-b 恢复后要重建为从库（`pg_basebackup`），不要把它原来的�
 
 ## 定时任务
 
-`njupt-reading` 与 `njupt-monitor` 每 5 分钟各跑一次。手动触发：
+`njupt-reading` 与 `njupt-monitor` 每 5 分钟各跑一次，`njupt-watchdog` 每 2 分钟跑一次。三者的超时上限都短于各自的调度间隔，超时的那轮不会压住下一轮。手动触发：
 
 ```bash
 kubectl -n njupt create job --from=cronjob/njupt-reading reading-manual
+kubectl -n njupt create job --from=cronjob/njupt-watchdog watchdog-manual
 ```
 
 ## 回滚
