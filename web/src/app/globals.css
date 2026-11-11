@@ -52,6 +52,11 @@
 }
 
 :root {
+  /* shadcn 的样式里把 --font-sans 定义成了 var(--font-sans) 自引用，浏览器按无效值处理、
+     会回退到默认字体。这里给同一个变量一个真实值，覆盖掉那条循环。 */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
