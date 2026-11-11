@@ -120,9 +120,10 @@ async def due_reminders(conn) -> None:
         ok, note = await push_qq(f"⏰ {left}\n\n" + _line(it))
         _mark(conn, it["id"], "qq", kind, ok, note if not ok else "")
         if off in mail_offsets:
-            mok, mnote = await asyncio.to_thread(
-                lambda: notify(f"[通知平台] {it['title']} {left}", _line(it).replace("\n   ", "\n"),
-                               mail=True, kind="notice")
+            mok, mnote = await notify(
+                f"[通知平台] {it['title']} {left}",
+                _line(it).replace("\n   ", "\n"),
+                mail=True, kind="notice",
             )
             _mark(conn, it["id"], "mail", kind, mok, mnote if not mok else "")
         print(f"[due] #{it['id']} {kind}（{left}）→ {'成功' if ok else '失败: ' + note}", flush=True)
