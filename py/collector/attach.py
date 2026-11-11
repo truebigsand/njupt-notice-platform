@@ -114,7 +114,10 @@ def _safe(url: str) -> bool:
     except Exception:
         return False
     for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
+        try:
+            ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
+        except ValueError:      # 带 scope id 或畸形地址，判为不可访问
+            return False
         if (ip.is_private or ip.is_loopback or ip.is_link_local
                 or ip.is_reserved or ip.is_multicast or ip in CGNAT):
             return False

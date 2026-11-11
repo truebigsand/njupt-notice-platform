@@ -28,10 +28,6 @@ async def push_qq(text: str) -> tuple[bool, str]:
                         uin=_cfg("push_target_uin", None))
 
 
-async def send_mail(subject: str, body: str) -> tuple[bool, str]:
-    return await notify(subject, body, mail=True, kind="notice")
-
-
 def _line(it) -> str:
     due = ""
     if it["due_at"]:

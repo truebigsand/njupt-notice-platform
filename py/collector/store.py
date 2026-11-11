@@ -8,7 +8,6 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from njupt import db
 from njupt.config import CFG
 
 TZ = ZoneInfo("Asia/Shanghai")
@@ -111,14 +110,16 @@ def parse_due(s):
 
 
 def pick_item(items: list[dict], it) -> tuple[dict | None, float]:
-    """在重跑结果里挑回原来那条：先按 topic 精确对上，再按字面重合度挑最像的。"""
+    """在重跑结果里挑回原来那条：先按 topic 精确对上，再按字面重合度挑最像的。
+
+    单条也走相似度：模型完全可能把这条消息抽成另一件事，只要有一条就给满分的话，
+    重新分析会把原事项的标题、主题、截止时间整行覆盖掉。
+    """
     same = [x for x in items if x.get("topic") and x.get("topic") == it["topic"]]
     if same:
         return same[0], 1.0
     if not items:
         return None, 0.0
-    if len(items) == 1:
-        return items[0], 1.0
 
     def score(x: dict) -> float:
         old = set(it["topic"] + it["title"])
