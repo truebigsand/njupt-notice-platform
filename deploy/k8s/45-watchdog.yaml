@@ -1,0 +1,71 @@
+# 探活：每 2 分钟一轮。目标清单写在 py/jobs/watchdog.py 里。
+# 间隔 120 秒，activeDeadlineSeconds 必须更短，否则超时的那轮会压住下一轮。
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: njupt-watchdog
+  namespace: njupt
+  labels:
+    app.kubernetes.io/part-of: njupt
+spec:
+  schedule: "*/2 * * * *"
+  timeZone: Asia/Shanghai
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 100
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: njupt
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values: ["node-b"]
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+          containers:
+            - name: watchdog
+              image: njupt-worker:REPLACE
+              imagePullPolicy: IfNotPresent
+              command: ["python3", "-m", "jobs.watchdog", "--once"]
+              workingDir: /app/py
+              envFrom:
+                - secretRef:
+                    name: njupt-env
+              env:
+                - name: NJUPT_CONFIG_DIR
+                  value: /config
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+          volumes:
+            - name: config
+              configMap:
+                name: njupt-config
