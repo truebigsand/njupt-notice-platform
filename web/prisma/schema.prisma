@@ -87,7 +87,7 @@ model digest_notes {
 
 model inbox {
   id          BigInt   @id @default(autoincrement())
-  platform    String   @default("wechat")
+  platform    String   @default("qq")
   room_id     String
   room_name   String   @default("")
   sender_id   String   @default("")
