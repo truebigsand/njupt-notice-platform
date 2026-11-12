@@ -48,6 +48,14 @@ export default async function ConsoleOverviewPage() {
     db.events.findMany({ orderBy: { ts: "desc" }, take: 5 }),
   ])
 
+  // 今天有没有发过读报要单独查：下面那 5 条是给「最近推送」列表用的，
+  // 当天若先发过几条别的类型，daily 会被挤出窗口，概览就会误报未发。
+  const todayDaily = await db.sends.findFirst({
+    where: { kind: "daily", ok: true },
+    orderBy: { sent_at: "desc" },
+    select: { sent_at: true },
+  })
+
   const probeAt = probes.length
     ? probes.reduce((max, row) => (row.checked_at > max ? row.checked_at : max), probes[0].checked_at)
     : null
@@ -64,7 +72,7 @@ export default async function ConsoleOverviewPage() {
   const gapCount = Number(gaps[0]?.n ?? 0)
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date())
-  const todayPush = pushes.find((row) => row.kind === "daily" && row.ok && dayOf(row.sent_at) === today)
+  const todayPush = todayDaily && dayOf(todayDaily.sent_at) === today ? todayDaily : null
   const lastPush = pushes[0]
   const lastTest = tests[0]
 
