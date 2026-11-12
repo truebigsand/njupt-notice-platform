@@ -95,7 +95,7 @@ spec:
             name: njupt-config
         - name: backup
           hostPath:
-            path: /var/backups/pg
+            path: /var/backups/pg/share
             type: DirectoryOrCreate
         - name: tmp
           emptyDir:
