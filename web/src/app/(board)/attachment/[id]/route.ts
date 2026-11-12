@@ -19,10 +19,13 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
   if (!row || !row.content) return new NextResponse("附件不存在或未留存文件", { status: 404 })
 
   const bytes = Buffer.from(row.content)
+  // RFC 5987 的 filename* 要求把 ' ( ) 也转义，encodeURIComponent 不管这三个，
+  // 文件名里带单引号时参数会提前结束，浏览器拿到的是半截名字。
+  const name = encodeURIComponent(row.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
   return new NextResponse(bytes, {
     headers: {
       "Content-Type": "application/octet-stream",
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+      "Content-Disposition": `attachment; filename*=UTF-8''${name}`,
       "Content-Length": String(bytes.length),
       "Cache-Control": "private, no-store",
     },

@@ -20,14 +20,14 @@ function clientOf(target: Target): PrismaClient {
 }
 
 /** 连接类错误：够不到、超时、连接被服务端关掉、连接池等待超时 */
-export function isConnectionError(err: unknown): boolean {
+function isConnectionError(err: unknown): boolean {
   if (err instanceof Prisma.PrismaClientInitializationError) return true
   const code = (err as { code?: unknown } | null)?.code
   return typeof code === "string" && CONNECTION_CODES.has(code)
 }
 
 /** 拦截每个操作：一旦是连接类错误就触发一轮探测；不做自动重试（避免事务外重放与重复写） */
-export const failover = Prisma.defineExtension({
+const failover = Prisma.defineExtension({
   name: "database-failover",
   query: {
     $allOperations: async ({ args, query }) => {
@@ -68,7 +68,7 @@ async function pick(): Promise<Target> {
   return active
 }
 
-export async function refresh(): Promise<void> {
+async function refresh(): Promise<void> {
   if (!urls.standby) return
   if (refreshing) return refreshing
   refreshing = (async () => {

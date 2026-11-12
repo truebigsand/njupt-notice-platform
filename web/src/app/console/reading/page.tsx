@@ -9,6 +9,7 @@ import { ReadingPreview } from "@/components/reading-preview"
 import { editable, ready } from "@/lib/config"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
+import { pushKindLabel } from "@/lib/notice"
 
 import { saveReading, sendReadingNow, sendReadingUrl } from "./actions"
 
@@ -105,7 +106,7 @@ export default async function ReadingPage(props: { searchParams: Promise<{ msg?:
                 {pushes.map((row) => (
                   <TableRow key={String(row.id)}>
                     <TableCell className="whitespace-nowrap">{fmt(row.sent_at)}</TableCell>
-                    <TableCell className="text-muted-foreground">{row.kind}</TableCell>
+                    <TableCell className="text-muted-foreground">{pushKindLabel(row.kind)}</TableCell>
                     <TableCell>
                       <Badge variant={row.ok ? "secondary" : "destructive"}>{row.ok ? "成功" : "失败"}</Badge>
                     </TableCell>

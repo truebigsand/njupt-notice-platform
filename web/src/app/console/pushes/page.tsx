@@ -14,7 +14,7 @@ import { expireOverdue, flushNow, pullHistory } from "./actions"
 
 export const instant = false
 
-export const metadata = { title: "通知记录" }
+export const metadata = { title: "通知看板" }
 
 export default async function NoticeBoardPage(props: {
   searchParams: Promise<{ msg?: string; job?: string }>

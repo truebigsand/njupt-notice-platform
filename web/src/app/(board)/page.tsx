@@ -43,7 +43,9 @@ export default async function BoardListPage(props: {
   const page = Math.max(1, Math.floor(Number(sp.page ?? 1)) || 1)
   const PER_PAGE = 50
   // 只有待办按截止时间排；其他状态按入库时间，选「最早入库」时反过来
-  const sort = status === "new" ? (sp.sort ?? "due") : sp.sort === "old" ? "old" : "new"
+  // 排序方向是固定白名单，不经用户输入
+  const allowed = status === "new" ? ["due", "new", "old"] : ["new", "old"]
+  const sort = allowed.includes(sp.sort ?? "") ? (sp.sort as string) : allowed[0]
 
   // 用字符串拼 SQL + 参数数组：Prisma.sql 片段在 Next 打包分块后会丢类型，
   // 被当成 jsonb 绑定参数传下去（WHERE $1 / ORDER BY $2），这里不依赖它。
@@ -54,9 +56,10 @@ export default async function BoardListPage(props: {
     conds.push(`i.group_id = $${params.length}`)
   }
   if (q) {
-    params.push(`%${q}%`)
+    // 搜索词里的 % 和 _ 是 LIKE 的通配符，不转义的话搜「100%」会匹配到一切
+    params.push(`%${q.replace(/[\\%_]/g, "\\$&")}%`)
     const n = params.length
-    conds.push(`(i.title ILIKE $${n} OR i.detail ILIKE $${n} OR i.snapshot ILIKE $${n})`)
+    conds.push(`(i.title ILIKE $${n} ESCAPE '\\' OR i.detail ILIKE $${n} ESCAPE '\\' OR i.snapshot ILIKE $${n} ESCAPE '\\')`)
   }
   // 排序方向是固定白名单，不经用户输入
   const order =

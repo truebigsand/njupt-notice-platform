@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { editable, ready } from "@/lib/config"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
+import { channelLabel } from "@/lib/notice"
 
 import { saveChannels, testChannel } from "./actions"
 
@@ -172,7 +173,7 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
                 {tests.map((row) => (
                   <TableRow key={String(row.id)}>
                     <TableCell className="whitespace-nowrap">{fmt(row.ts)}</TableCell>
-                    <TableCell>{row.channel}</TableCell>
+                    <TableCell>{channelLabel(row.channel)}</TableCell>
                     <TableCell>
                       <Badge variant={row.ok ? "secondary" : "destructive"}>{row.ok ? "成功" : "失败"}</Badge>
                     </TableCell>
