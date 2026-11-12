@@ -90,6 +90,30 @@ def as_entry(ev: dict, group_name: str = "") -> dict:
     }
 
 
+def restore(conn) -> int:
+    """把上次没处理完的消息捞回缓冲：进程被杀、断电、崩溃后靠这张表续上。"""
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT id, room_id, room_name, sender_id, sender_name, text, files, sent_at
+               FROM inbox WHERE NOT taken AND platform = 'qq' ORDER BY id"""
+        )
+        rows = cur.fetchall()
+    for r in rows:
+        BUF.append({
+            "group_id": r["room_id"],
+            "group_name": r["room_name"] or "",
+            "sender_id": r["sender_id"] or "",
+            "sender_name": r["sender_name"] or "",
+            "text": r["text"] or "",
+            "files": r["files"] or [],
+            "links": [{"url": u} for u in attach.links(r["text"] or "")],
+            "time": r["sent_at"].astimezone(TZ).strftime("%Y-%m-%d %H:%M:%S"),
+            "message_id": None,
+            "_inbox_id": r["id"],
+        })
+    return len(rows)
+
+
 def on_message(conn, ev: dict) -> None:
     """收一条群消息：先确保它进了缓冲，再去做可选的记账动作。
 
@@ -109,6 +133,22 @@ def on_message(conn, ev: dict) -> None:
         print(f"[msg] 消息格式无法解析，丢弃：{type(e).__name__}: {e}", flush=True)
         return
     BUF.append(entry)
+    # 落一条到收件箱当 WAL：进程被 kill -9 或断电时，重启能把没处理完的捞回来。
+    # 处理成功后会删掉；写失败只影响这一层的保护，消息本身已经在缓冲里了。
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO inbox (platform, room_id, room_name, sender_id, sender_name,
+                                      sent_at, text, files, taken)
+                   VALUES ('qq', %s, %s, %s, %s, now(), %s, %s::jsonb, false)
+                   RETURNING id""",
+                (entry["group_id"], entry.get("group_name", ""), entry.get("sender_id", ""),
+                 entry.get("sender_name", ""), entry.get("text", ""),
+                 json.dumps(entry.get("files", []), ensure_ascii=False)),
+            )
+            entry["_inbox_id"] = cur.fetchone()["id"]
+    except Exception as e:
+        print(f"[msg] 写入待处理表失败，本次只留在内存缓冲：{type(e).__name__}: {e}", flush=True)
     # 以下都是记账，失败只影响"序号连续性"这类诊断信息，不影响消息本身
     try:
         if learned:
@@ -268,6 +308,14 @@ async def flush_batch(conn, batch: list[dict], usage_kind: str = "flush") -> Non
         print(f"[flush] 落库失败（第 {attempts} 次），{len(batch)} 条退回缓冲：{e}", flush=True)
         await asyncio.sleep(min(30 * attempts, 300))
         return
+    # 这一批已经落库，把对应的待处理行删掉
+    ids = [m["_inbox_id"] for m in batch if m.get("_inbox_id")]
+    if ids:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM inbox WHERE id = ANY(%s)", (ids,))
+        except Exception as e:
+            print(f"[flush] 清理待处理表失败（下次启动会重放这几条）：{type(e).__name__}: {e}", flush=True)
     print(f"[flush] {len(batch)} 条消息 → {len(items)} 项 / {len(notes)} 条动态，新入库 {saved} 项", flush=True)
 
 

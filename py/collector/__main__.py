@@ -52,6 +52,9 @@ async def main() -> None:
                 store.ensure_groups(init, ids)
                 collector.refresh_whitelist(init)
                 print(f"[init] 白名单 {len(collector.WL)} 个群：{sorted(collector.WL)}", flush=True)
+                back = collector.restore(init)
+                if back:
+                    print(f"[init] 恢复 {back} 条上次没处理完的消息", flush=True)
             finally:
                 init.close()
             running = [asyncio.create_task(c) for c in (collector.consume(), collector.flusher(), collector.beats())]
