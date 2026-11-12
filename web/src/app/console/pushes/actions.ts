@@ -9,8 +9,11 @@ import { submitJob } from "@/lib/notice"
 
 export async function expireOverdue() {
   await requireUser()
+  // 和页面上显示的条数用同一套条件：停用群的事项不进列表，也不该被这个按钮改掉
   const n = await db.$executeRaw`
-    UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()`
+    UPDATE items SET status = 'expired', updated_at = now()
+    WHERE status = 'new' AND due_at < now()
+      AND NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = items.group_id AND NOT g.enabled)`
   revalidatePath("/console/pushes")
   revalidatePath("/")
   redirect(`/console/pushes?msg=${encodeURIComponent(`${n} 条已标记为过期`)}`)

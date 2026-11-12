@@ -34,12 +34,14 @@ function dueTone(due: Date | null): string {
 }
 
 export default async function BoardListPage(props: {
-  searchParams: Promise<{ status?: string; group?: string; q?: string; sort?: string; job?: string }>
+  searchParams: Promise<{ status?: string; group?: string; q?: string; sort?: string; job?: string; page?: string }>
 }) {
   const sp = await props.searchParams
   const status = STATUSES.some((s) => s.key === sp.status) ? (sp.status as string) : "new"
   const group = Number(sp.group ?? 0) || 0
   const q = (sp.q ?? "").trim()
+  const page = Math.max(1, Math.floor(Number(sp.page ?? 1)) || 1)
+  const PER_PAGE = 50
   // 只有待办按截止时间排；其他状态按入库时间，选「最早入库」时反过来
   const sort = status === "new" ? (sp.sort ?? "due") : sp.sort === "old" ? "old" : "new"
 
@@ -64,10 +66,11 @@ export default async function BoardListPage(props: {
         ? "i.created_at DESC"
         : "i.due_at ASC NULLS LAST, i.created_at DESC"
 
-  const [items, groups, counts, job] = await Promise.all([
+  const [items, groups, counts, job, filtered] = await Promise.all([
     db.$queryRawUnsafe<Item[]>(
       `SELECT i.id, i.title, i.detail, i.status, i.group_id, i.group_name, i.sender_name, i.due_at, i.created_at
-       FROM items i WHERE ${conds.join(" AND ")} ORDER BY ${order}, i.id DESC LIMIT 500`,
+       FROM items i WHERE ${conds.join(" AND ")} ORDER BY ${order}, i.id DESC
+       LIMIT ${PER_PAGE} OFFSET ${(page - 1) * PER_PAGE}`,
       ...params,
     ),
     db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }], select: { id: true, name: true } }),
@@ -75,10 +78,16 @@ export default async function BoardListPage(props: {
       SELECT i.status, count(*) AS n FROM items i
       WHERE NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled) GROUP BY i.status`,
     jobOf(sp.job),
+    db.$queryRawUnsafe<Array<{ n: bigint }>>(
+      `SELECT count(*) AS n FROM items i WHERE ${conds.join(" AND ")}`,
+      ...params,
+    ),
   ])
 
   const countMap = new Map(counts.map((row) => [row.status, Number(row.n)]))
   const total = STATUSES.reduce((sum, s) => sum + (countMap.get(s.key) ?? 0), 0)
+  const filteredTotal = Number(filtered[0]?.n ?? 0)
+  const pages = Math.max(1, Math.ceil(filteredTotal / PER_PAGE))
   const link = (params: Record<string, string | number>) => {
     const search = new URLSearchParams({ status, ...(group ? { group: String(group) } : {}), ...(q ? { q } : {}), sort })
     for (const [k, v] of Object.entries(params)) search.set(k, String(v))
@@ -89,7 +98,11 @@ export default async function BoardListPage(props: {
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="text-xl font-semibold">
-          事项 <span className="text-sm font-normal text-muted-foreground">{items.length} 条 · 共 {total} 条</span>
+          事项{" "}
+          <span className="text-sm font-normal text-muted-foreground">
+            当前筛选 {filteredTotal} 条 · 全部 {total} 条
+            {pages > 1 ? ` · 第 ${page}/${pages} 页` : ""}
+          </span>
         </h1>
       </div>
 
@@ -149,7 +162,9 @@ export default async function BoardListPage(props: {
 
       <div className="space-y-3">
         {items.length === 0 ? (
-          <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">这个筛选下没有事项。</p>
+          <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">
+            {page > 1 && filteredTotal > 0 ? "这一页没有内容，页码可能超范围了。" : "这个筛选下没有事项。"}
+          </p>
         ) : (
           items.map((item) => (
             <article key={String(item.id)} className="space-y-2 rounded-lg border bg-card px-4 py-3.5">
@@ -174,6 +189,24 @@ export default async function BoardListPage(props: {
           ))
         )}
       </div>
+
+      {pages > 1 ? (
+        <div className="flex items-center gap-2">
+          {page > 1 ? (
+            <Button render={<Link href={link({ page: page - 1 })} prefetch={false} />} variant="outline" size="sm" className="h-8">
+              上一页
+            </Button>
+          ) : null}
+          <span className="text-sm text-muted-foreground">
+            第 {page} / {pages} 页
+          </span>
+          {page < pages ? (
+            <Button render={<Link href={link({ page: page + 1 })} prefetch={false} />} variant="outline" size="sm" className="h-8">
+              下一页
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       <p className="text-xs text-muted-foreground">
         看板内容公开可读；改状态、维护动作需要登录。

@@ -35,7 +35,10 @@ export default async function ConsoleOverviewPage() {
     db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
       SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
       WHERE detected_at > now() - interval '24 hours'`,
-    db.items.count({ where: { status: "new" } }).catch(() => null),
+    db.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*) AS n FROM items i
+      WHERE i.status = 'new'
+        AND NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled)`,
     db.sends.findMany({
       orderBy: { sent_at: "desc" },
       take: 5,
@@ -83,7 +86,7 @@ export default async function ConsoleOverviewPage() {
       name: "通知看板",
       ok: beatBad.length === 0,
       state: beatBad.length ? `${beatBad.length} 个组件异常` : "正常",
-      detail: `近 24 小时缺口 ${gapCount} 处 · 待办 ${newItems ?? "—"} 条`,
+      detail: `近 24 小时缺口 ${gapCount} 处 · 待办 ${Number(newItems[0]?.n ?? 0)} 条`,
       at: beats[0] ? `${fmt(beats[0].last_seen_at)}（${ago(secondsSince(beats[0].last_seen_at))}）` : undefined,
     },
     {
