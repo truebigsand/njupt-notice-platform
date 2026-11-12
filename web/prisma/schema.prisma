@@ -15,7 +15,7 @@ datasource db {
 model settings {
   key       String   @id
   value     String
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
 }
 
 model channel_tests {
