@@ -8,9 +8,13 @@ import sys
 import threading
 
 from njupt import db
-from njupt.config import CFG
+from njupt.config import CFG, section
 
 from . import collector, executor, store
+
+# 缺配置节时在这里就停，否则每一批消息都会在抽取阶段失败、最后堆进收件箱
+for _name in ("ingest", "collector", "extract"):
+    section(_name)
 
 
 async def main() -> None:

@@ -13,12 +13,18 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import httpx
+import psycopg
 import websockets
 
 from njupt import db
 from njupt.config import CFG
 
 from . import attach, extract, store
+
+# 只有这些是真会自己好的：网络抖动、限流、模型输出不合规、数据库短暂断连。
+# KeyError / TypeError 之类是代码或配置问题，重试三轮也不会变好，只会把消息堆进收件箱。
+RETRYABLE = (httpx.HTTPError, psycopg.OperationalError, asyncio.TimeoutError, extract.ParseError)
 
 TZ = ZoneInfo("Asia/Shanghai")
 BUF: list[dict] = []
@@ -229,6 +235,12 @@ async def flush_batch(conn, batch: list[dict], usage_kind: str = "flush") -> Non
         attempts = max((m.get("attempts") or 0) for m in batch) + 1 if batch else 0
         for m in batch:
             m["attempts"] = attempts
+        if not isinstance(e, RETRYABLE):
+            # 重试不会让它变好，直接进收件箱并把原因写明显，别伪装成偶发失败
+            await asyncio.to_thread(park_to_inbox, batch, f"抽取 {type(e).__name__}: {e}")
+            _log_safe(conn, "error", "extract-fatal", f"{type(e).__name__}: {e}")
+            print(f"[flush] 抽取遇到不可重试的错误，{len(batch)} 条转入收件箱：{type(e).__name__}: {e}", flush=True)
+            return
         if attempts >= MAX_ATTEMPTS:
             await asyncio.to_thread(park_to_inbox, batch, f"抽取 {type(e).__name__}: {e}")
             _log_safe(conn, "error", "extract", f"抽取失败 {attempts} 次，{len(batch)} 条转入收件箱：{e}")

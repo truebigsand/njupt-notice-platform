@@ -38,8 +38,22 @@ def _merge(base: dict, over: dict) -> None:
 
 _load_env(ENV)
 
+if not TOML.exists():
+    raise SystemExit(
+        f"找不到配置文件 {TOML}\n"
+        f"用 NJUPT_CONFIG_DIR 指向含 config.toml 的目录（当前指向 {CONFIG_DIR}）"
+    )
+
 with open(TOML, "rb") as f:
     CFG: dict = tomllib.load(f)
+
+
+def section(name: str) -> dict:
+    """取一个必需配置节；缺了就立刻停，而不是等每条消息都失败才看出来。"""
+    got = CFG.get(name)
+    if not isinstance(got, dict):
+        raise SystemExit(f"配置缺少 [{name}] 节，检查 {TOML}")
+    return got
 
 # 本机私有配置：邮箱、账号、看板地址这类个人值放这里覆盖上面的默认值，该文件不入库
 if LOCAL.exists():
