@@ -21,9 +21,13 @@ const CHANNEL_KEYS = [
   "qq_url",
   "qq_token",
   "qq_default_uin",
+  "qqbot_appid",
+  "qqbot_app_secret",
+  "qqbot_openid",
+  "qq_transport",
 ] as const
 
-const SECRET_SUFFIX = ["password", "token"]
+const SECRET_SUFFIX = ["password", "token", "secret"]
 
 function isSecret(key: string) {
   return SECRET_SUFFIX.some((suffix) => key.endsWith(suffix))

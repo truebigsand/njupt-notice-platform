@@ -53,6 +53,7 @@ python -m jobs.watchdog --once  # 探活一轮
 - 登录只有 Authentik 一条路径（Auth.js，JWT 会话 30 天）；控制台全部页面需要登录，看板的读页面公开、写操作需要登录
 - 机器接口 `/api/notify` 用内部令牌，不经过 Auth.js。探活结果由集群里的定时任务直接写表，不走上报接口
 - 通知只有一处实现（`web/src/lib/channels.ts`），Python 侧统一走 `njupt.notify` 转发到 `/api/notify`，不在各模块里各写一份
+- 事项提醒的 QQ 出口默认走官方机器人（`web/src/lib/qqbot.ts`，单聊主动消息，不用互动召回通道），AppID/AppSecret/openid 三项齐全才启用，否则退回 OneBot；凭据在控制台「通知通道」填，回调地址 `/api/qqbot` 需在开放平台订阅全部事件
 - 读报的抓取与解析只在 `py/jobs/reading.py` 里实现一份：网页的预览、立即发送都只往 `task_queue` 表里投一条 `target=worker` 的任务，由 `py/worker` 领取执行，页面轮询 `/job/{id}` 取结果
 - 看板的群同步、跟进这类任务投给 `target=collector`，由采集端执行
 - 数据库角色分三种：`njupt_app` 只有增删改查（应用与后台都用它），`njupt_migrator` 属于属主角色、能改表结构（只在跑迁移时用），`njupt` 供采集端使用。应用账号不继承属主权限，误操作或注入都删不掉表

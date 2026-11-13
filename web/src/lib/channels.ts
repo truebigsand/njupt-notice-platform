@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer"
 
 import { ready, section } from "./config"
+import { botReady, sendBot } from "./qqbot"
 
 const TIMEOUT = 25_000
 
@@ -20,10 +21,24 @@ export function nameFor(kind: string): string {
   return String(c[`from_name_${kind}`] ?? c.from_name ?? "NJUPT 控制台")
 }
 
-/** 给一个 QQ 号发私聊（OneBot v11 WS），默认取配置里的收件人。 */
+/** 官方接口确定没发出去的码。只有这几种才允许在 auto 模式切到 OneBot：
+ *  超时、5xx、频控属于未确认状态，回退会把同一条提醒发两遍。 */
+const NOT_SENT = new Set(["10004", "100007", "100016", "11255", "40034105", "40054004", "40054013", "40054016"])
+
+function notSent(note: string): boolean {
+  const code = /qqbot (\d+)/.exec(note)?.[1]
+  return code ? NOT_SENT.has(code) : false
+}
+
+/** 给一个 QQ 号发私聊。默认走官方机器人主动消息，qq_transport=onebot 时走 OneBot v11 WS。 */
 export async function sendQQ(text: string, uin?: number | string): Promise<Result> {
   await ready()
   const c = channels()
+  const mode = String(c.qq_transport ?? "bot").trim().toLowerCase()
+  if (mode !== "onebot" && botReady()) {
+    const [ok, note] = await sendBot(text)
+    if (ok || mode !== "auto" || !notSent(note)) return [ok, note]
+  }
   const raw = String(c.qq_url ?? "").trim()
   if (!raw) return [false, "QQ 通道未配置"]
   const target = uin || c.qq_default_uin

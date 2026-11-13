@@ -50,6 +50,7 @@ deploy/deploy.sh --check    # 只检查迁移与清单，不构建不下发
 
 - `config.toml`：默认值，源文件在 `/opt/njupt/config/config.toml`，由 `deploy/configmaps.sh` 同步成 ConfigMap。
 - `settings` 表：控制台可改的 `channels.*` 与 `reading.*`，保存后立即生效、其余副本在数秒内跟上。
+- 事项提醒的 QQ 出口默认是官方机器人（`web/src/lib/qqbot.ts`，单聊主动消息）：控制台「通知通道」填 AppID、AppSecret、收件 openid，三项齐全就启用；缺任一项或 `qq_transport=onebot` 时退回 OneBot。回调地址填 `https://<看板域名>/api/qqbot`，并在开放平台订阅全部事件。个人主体的机器人只能给「开发体验用户」发消息，`channels.qq_url` 指向 node-a 上的 napcat 容器，是将来自建网关的接入位置。
 - 其余凭据走 Secret `njupt-env`（见 `env.example`）。数据库角色分三种：`njupt_app` 只有增删改查（应用与后台都用它），`njupt_migrator` 属于属主角色、能改表结构（只在跑迁移时用），`njupt` 供采集端使用。
 
 ## 库跟随

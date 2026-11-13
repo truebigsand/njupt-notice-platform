@@ -16,7 +16,7 @@ export const instant = false
 
 export const metadata = { title: "通知通道" }
 
-const SECRET_SUFFIX = ["password", "token"]
+const SECRET_SUFFIX = ["password", "token", "secret"]
 
 function isSecret(key: string) {
   return SECRET_SUFFIX.some((suffix) => key.endsWith(suffix))
@@ -40,6 +40,18 @@ const QQ_FIELDS: Field[] = [
   { key: "qq_url", label: "OneBot 地址", hint: "ws://主机:端口" },
   { key: "qq_token", label: "OneBot token", hint: "留空＝不改", type: "password" },
   { key: "qq_default_uin", label: "默认收件 QQ" },
+]
+
+const BOT_FIELDS: Field[] = [
+  { key: "qqbot_appid", label: "AppID", hint: "QQ 开放平台 → 开发设置" },
+  { key: "qqbot_app_secret", label: "AppSecret", hint: "留空＝不改", type: "password" },
+  { key: "qqbot_openid", label: "收件 openid", hint: "在 QQ 里给机器人发一句话后自动写入" },
+]
+
+const TRANSPORTS = [
+  { value: "bot", label: "官方机器人" },
+  { value: "onebot", label: "OneBot" },
+  { value: "auto", label: "官方机器人优先，确定没发出去时回落 OneBot" },
 ]
 
 export default async function ChannelsPage(props: { searchParams: Promise<{ msg?: string }> }) {
@@ -111,6 +123,41 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
                     {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
                   </div>
                 ))}
+              </div>
+            </div>
+
+            <div className="border-t pt-4">
+              <h3 className="mb-3 text-sm font-medium">QQ 官方机器人</h3>
+              <div className="grid gap-4 md:grid-cols-3">
+                {BOT_FIELDS.map((field) => (
+                  <div key={field.key} className="space-y-1.5">
+                    <Label htmlFor={field.key}>{field.label}</Label>
+                    <Input
+                      id={field.key}
+                      name={field.key}
+                      type={field.type === "password" ? "password" : "text"}
+                      defaultValue={value(field.key)}
+                      placeholder={isSecret(field.key) && isSet(field.key) ? "已设置，留空＝不改" : ""}
+                    />
+                    {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
+                  </div>
+                ))}
+                <div className="space-y-1.5">
+                  <Label htmlFor="qq_transport">QQ 出口</Label>
+                  <select
+                    id="qq_transport"
+                    name="qq_transport"
+                    defaultValue={value("qq_transport") || "bot"}
+                    className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    {TRANSPORTS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-muted-foreground">三项 AppID/AppSecret/openid 齐全才走官方机器人</p>
+                </div>
               </div>
             </div>
 
