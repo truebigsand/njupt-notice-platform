@@ -2,7 +2,7 @@
 
 import { NextResponse } from "next/server"
 
-import { saveLocal, section } from "@/lib/config"
+import { ready, saveLocal, section } from "@/lib/config"
 import { db } from "@/lib/db"
 import { replyBot } from "@/lib/qqbot"
 import { signSecret, verifySecret } from "@/lib/qqsign"
@@ -22,8 +22,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "请求体不是 JSON" }, { status: 400 })
   }
 
+  // 这个端点只在配置回调、收消息时被打到，直接读最新值，别用进程里那份可能还没刷新的缓存
+  await ready(true)
   const secret = field("qqbot_app_secret")
-  if (!secret) return NextResponse.json({ message: "未配置机器人密钥" }, { status: 503 })
+  if (!secret) {
+    console.warn(`[qqbot] 收到 op=${payload.op ?? "?"} 回调，但还没有 AppSecret`)
+    return NextResponse.json({ message: "未配置机器人密钥" }, { status: 503 })
+  }
 
   // 开放平台校验回调地址：按 event_ts + plain_token 回签名，这一条不带验签头
   if (payload.op === 13) {
@@ -37,6 +42,7 @@ export async function POST(request: Request) {
   const appid = field("qqbot_appid")
   const got = request.headers.get("x-bot-appid") ?? ""
   if (!sig || !ts || (appid && got && got !== appid) || !verifySecret(secret, ts + raw, sig)) {
+    console.warn(`[qqbot] 回调验签未通过 t=${payload.t ?? "?"} 有签名=${Boolean(sig)} 有时戳=${Boolean(ts)} appid=${got || "-"}`)
     return NextResponse.json({ message: "签名校验失败" }, { status: 401 })
   }
 
