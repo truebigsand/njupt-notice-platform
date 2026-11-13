@@ -7,9 +7,10 @@ import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { auth } from "@/auth"
 import { JobWatcher } from "@/components/job-watcher"
-import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
-import { jobLabel, jobOf } from "@/lib/notice"
+import { jobLabel } from "@/lib/labels"
+import { jobOf } from "@/lib/tasks"
+import { itemCounts, list as groupList } from "@/lib/queries/groups"
 
 import { addGroup, syncGroup, toggleGroup } from "../actions"
 
@@ -23,14 +24,13 @@ export default async function GroupsPage(props: {
   const { msg, job: jobParam } = await props.searchParams
   await connection() // 会话要读 cookie，先声明动态，别让预渲染去碰随机数
   const [groups, counts, job, session] = await Promise.all([
-    db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }] }),
-    db.$queryRaw<Array<{ group_id: bigint; n: bigint }>>`
-      SELECT group_id, count(*) AS n FROM items GROUP BY group_id`,
+    groupList(),
+    itemCounts(),
     jobOf(jobParam),
     auth(),
   ])
 
-  const countMap = new Map(counts.map((row) => [String(row.group_id), Number(row.n)]))
+  const countMap = counts
   const canWrite = Boolean(session?.user)
 
   return (

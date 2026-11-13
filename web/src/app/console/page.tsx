@@ -4,8 +4,10 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { db } from "@/lib/db"
 import { ago, fmt, fmtClock, secondsSince } from "@/lib/format"
+import { beatState } from "@/lib/heartbeat"
+import { beats, channelTests, gapSummary, probes, recentEvents, recentSends, sentToday } from "@/lib/queries/console"
+import { pendingCount } from "@/lib/queries/items"
 
 export const instant = false
 
@@ -29,47 +31,30 @@ type Row = {
 export default async function ConsoleOverviewPage() {
   await connection()
 
-  const [probes, beats, gaps, newItems, pushes, tests, events] = await Promise.all([
-    db.probe_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
-    db.heartbeats.findMany({ orderBy: { id: "asc" } }),
-    db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
-      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
-      WHERE detected_at > now() - interval '24 hours'`,
-    db.$queryRaw<Array<{ n: bigint }>>`
-      SELECT count(*) AS n FROM items i
-      WHERE i.status = 'new'
-        AND NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled)`,
-    db.sends.findMany({
-      orderBy: { sent_at: "desc" },
-      take: 5,
-      include: { readings: { select: { title: true, url: true } } },
-    }),
-    db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 1 }),
-    db.events.findMany({ orderBy: { ts: "desc" }, take: 5 }),
+  const [probeRows, beatRows, gaps, newItems, pushes, tests, events] = await Promise.all([
+    probes(),
+    beats(),
+    gapSummary(),
+    pendingCount(),
+    recentSends(5),
+    channelTests(1),
+    recentEvents(5),
   ])
 
-  // 今天有没有发过读报要单独查：下面那 5 条是给「最近推送」列表用的，
+  // 今天有没有发过读报要单独查：最近 5 条是给「最近推送」列表用的，
   // 当天若先发过几条别的类型，daily 会被挤出窗口，概览就会误报未发。
-  const todayDaily = await db.sends.findFirst({
-    where: { kind: "daily", ok: true },
-    orderBy: { sent_at: "desc" },
-    select: { sent_at: true },
-  })
+  const todayDaily = await sentToday("daily")
 
-  const probeAt = probes.length
-    ? probes.reduce((max, row) => (row.checked_at > max ? row.checked_at : max), probes[0].checked_at)
+  const probeAt = probeRows.length
+    ? probeRows.reduce((max, row) => (row.checked_at > max ? row.checked_at : max), probeRows[0].checked_at)
     : null
   const probeAge = secondsSince(probeAt)
   const probeStale = probeAge === null || probeAge > STALE_MIN * 60
-  const probeBad = probes.filter((row) => !row.ok)
+  const probeBad = probeRows.filter((row) => !row.ok)
 
-  const beatBad = beats.filter((row) => {
-    const age = secondsSince(row.last_seen_at)
-    if (row.id === 1) return age === null || age > 600 || Boolean(row.disconnected_since)
-    // 定时任务每 5 分钟一轮，加上调度延迟，判异常要留出两轮以上的余量
-    return (age ?? 0) > 720
-  })
-  const gapCount = Number(gaps[0]?.n ?? 0)
+  // 判活阈值来自心跳行自己的申报周期，与通知看板共用同一函数
+  const beatBad = beatRows.filter((row) => !beatState(row).ok)
+  const gapCount = gaps.n
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date())
   const todayPush = todayDaily && dayOf(todayDaily.sent_at) === today ? todayDaily : null
@@ -86,7 +71,7 @@ export default async function ConsoleOverviewPage() {
         ? `超过 ${STALE_MIN} 分钟没有新数据`
         : probeBad.length
           ? probeBad.map((row) => row.name).join("、")
-          : `${probes.length} 项全部通过`,
+          : `${probeRows.length} 项全部通过`,
       at: probeAt ? `${fmt(probeAt)}（${ago(probeAge)}）` : undefined,
     },
     {
@@ -94,8 +79,8 @@ export default async function ConsoleOverviewPage() {
       name: "通知看板",
       ok: beatBad.length === 0,
       state: beatBad.length ? `${beatBad.length} 个组件异常` : "正常",
-      detail: `近 24 小时缺口 ${gapCount} 处 · 待办 ${Number(newItems[0]?.n ?? 0)} 条`,
-      at: beats[0] ? `${fmt(beats[0].last_seen_at)}（${ago(secondsSince(beats[0].last_seen_at))}）` : undefined,
+      detail: `近 24 小时缺口 ${gapCount} 处 · 待办 ${newItems} 条`,
+      at: beatRows[0] ? `${fmt(beatRows[0].last_seen_at)}（${ago(secondsSince(beatRows[0].last_seen_at))}）` : undefined,
     },
     {
       href: "/console/reading",

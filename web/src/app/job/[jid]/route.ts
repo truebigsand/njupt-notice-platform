@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { auth } from "@/auth"
-import { jobState } from "@/lib/notice"
+import { jobState } from "@/lib/tasks"
 
 export async function GET(_request: Request, ctx: { params: Promise<{ jid: string }> }) {
   const session = await auth()

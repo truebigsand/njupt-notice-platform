@@ -6,9 +6,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { JobWatcher } from "@/components/job-watcher"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { db } from "@/lib/db"
 import { ago, fmt, secondsSince } from "@/lib/format"
-import { jobLabel, jobOf } from "@/lib/notice"
+import { beatState } from "@/lib/heartbeat"
+import { jobLabel } from "@/lib/labels"
+import { jobOf } from "@/lib/tasks"
+import { alerts, beats, gapSummary, llmStats, recentGaps } from "@/lib/queries/console"
+import { overdueCount } from "@/lib/queries/items"
 
 import { expireOverdue, flushNow, pullHistory } from "./actions"
 
@@ -22,51 +25,19 @@ export default async function NoticeBoardPage(props: {
   await connection()
   const { msg, job: jobParam } = await props.searchParams
 
-  const [beats, gapSummary, gapRows, alerts, overdue, month, days, job] = await Promise.all([
-    db.heartbeats.findMany({ orderBy: { id: "asc" } }),
-    db.$queryRaw<Array<{ n: bigint; missing: bigint }>>`
-      SELECT count(*) AS n, coalesce(sum(missing), 0) AS missing FROM gaps
-      WHERE detected_at > now() - interval '24 hours'`,
-    db.gaps.findMany({ orderBy: { detected_at: "desc" }, take: 5 }),
-    db.events.findMany({
-      where: { level: { in: ["warn", "error"] } },
-      orderBy: { ts: "desc" },
-      take: 3,
-    }),
-    db.$queryRaw<Array<{ n: bigint }>>`
-      SELECT count(*) AS n FROM items
-      WHERE NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = items.group_id AND NOT g.enabled)
-        AND status = 'new' AND due_at < now()`,
-    db.$queryRaw<Array<Record<string, unknown>>>`
-      SELECT coalesce(sum(cost_yuan), 0) AS cost, count(*) AS calls,
-             coalesce(sum(prompt_tokens), 0) AS pin, coalesce(sum(output_tokens), 0) AS pout,
-             coalesce(sum(messages_in), 0) AS msgs, coalesce(sum(items_found), 0) AS found
-      FROM llm_usage WHERE ts >= date_trunc('month', now())`,
-    db.$queryRaw<Array<Record<string, unknown>>>`
-      SELECT to_char(date_trunc('day', ts)::date, 'YYYY-MM-DD') AS d, count(*) AS calls,
-             sum(prompt_tokens) AS pin, sum(output_tokens) AS pout, sum(cost_yuan) AS cost
-      FROM llm_usage GROUP BY 1 ORDER BY 1 DESC LIMIT 14`,
+  const [beatRows, gaps, gapRows, alertRows, overdue, llm, job] = await Promise.all([
+    beats(),
+    gapSummary(),
+    recentGaps(5),
+    alerts(3),
+    overdueCount(),
+    llmStats(),
     jobOf(jobParam),
   ])
 
-  const beatRows = beats.map((row) => {
-    const age = secondsSince(row.last_seen_at)
-    if (row.id === 1) {
-      if (age === null || age > 600) {
-        return { ...row, ok: false, state: "心跳停止", detail: age === null ? "没有心跳记录" : `最近心跳距今 ${Math.floor(age / 60)} 分钟` }
-      }
-      if (row.disconnected_since) {
-        const down = Math.floor((secondsSince(row.disconnected_since) ?? 0) / 60)
-        return { ...row, ok: false, state: "QQ 未连接", detail: `已断开 ${down} 分钟，期间群消息不会采集` }
-      }
-      return { ...row, ok: true, state: "正常", detail: "已连上 QQ" }
-    }
-    const ok = (age ?? 0) <= 360
-    return { ...row, ok, state: ok ? "正常" : "停滞", detail: age === null ? "无心跳记录" : `距今 ${Math.floor(age / 60)} 分钟` }
-  })
-
-  const m = month[0] ?? {}
-  const n = (key: string) => Number(m[key] ?? 0)
+  const state = new Map(beatRows.map((row) => [row.id, beatState(row)]))
+  const n = (key: string) => Number(llm.month[key] ?? 0)
+  const days = llm.days
 
   return (
     <>
@@ -96,24 +67,27 @@ export default async function NoticeBoardPage(props: {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {beatRows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>{row.source || `#${row.id}`}</TableCell>
-                  <TableCell>
-                    <Badge variant={row.ok ? "secondary" : "destructive"}>{row.state}</Badge>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{row.detail}</TableCell>
-                  <TableCell className="tabular-nums">
-                    {fmt(row.last_seen_at)}（{ago(secondsSince(row.last_seen_at))}）
-                  </TableCell>
-                </TableRow>
-              ))}
+              {beatRows.map((row) => {
+                const s = state.get(row.id) ?? { ok: false, state: "无心跳", detail: "还没有上报过" }
+                return (
+                  <TableRow key={row.id}>
+                    <TableCell>{row.source || `#${row.id}`}</TableCell>
+                    <TableCell>
+                      <Badge variant={s.ok ? "secondary" : "destructive"}>{s.state}</Badge>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{s.detail}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {fmt(row.last_seen_at)}（{ago(secondsSince(row.last_seen_at))}）
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
 
           <p className="text-sm text-muted-foreground">
-            近 24 小时采集缺口 <span className="tabular-nums">{Number(gapSummary[0]?.n ?? 0)}</span> 处（缺{" "}
-            <span className="tabular-nums">{Number(gapSummary[0]?.missing ?? 0)}</span> 条），下表是最近 5 次、不限时间。
+            近 24 小时采集缺口 <span className="tabular-nums">{gaps.n}</span> 处（缺{" "}
+            <span className="tabular-nums">{gaps.missing}</span> 条），下表是最近 5 次、不限时间。
           </p>
 
           {gapRows.length > 0 ? (
@@ -139,7 +113,7 @@ export default async function NoticeBoardPage(props: {
             </Table>
           ) : null}
 
-          {alerts.length > 0 ? (
+          {alertRows.length > 0 ? (
             <div className="space-y-1.5">
               <h3 className="text-sm font-medium">最近告警</h3>
               <Table>
@@ -151,7 +125,7 @@ export default async function NoticeBoardPage(props: {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {alerts.map((row) => (
+                  {alertRows.map((row) => (
                     <TableRow key={String(row.id)}>
                       <TableCell className="tabular-nums">{fmt(row.ts)}</TableCell>
                       <TableCell>{row.level}</TableCell>
@@ -173,7 +147,7 @@ export default async function NoticeBoardPage(props: {
         <CardContent className="divide-y p-0 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <span>
-              已过截止时间但仍为待办：<span className="tabular-nums">{Number(overdue[0]?.n ?? 0)}</span> 条
+              已过截止时间但仍为待办：<span className="tabular-nums">{overdue}</span> 条
             </span>
             <form action={expireOverdue}>
               <Button type="submit" variant="outline" size="sm">

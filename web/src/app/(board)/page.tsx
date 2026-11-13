@@ -3,27 +3,17 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { STATUSES, jobLabel, jobOf } from "@/lib/notice"
+import { STATUSES, jobLabel } from "@/lib/labels"
+import { jobOf } from "@/lib/tasks"
+import { PER_PAGE, board } from "@/lib/queries/items"
+import { list as groupList } from "@/lib/queries/groups"
 import { statusTone } from "@/lib/status"
 import { JobWatcher } from "@/components/job-watcher"
-import { db } from "@/lib/db"
 import { fmt, fmtMonthDay } from "@/lib/format"
 
 export const instant = false
 
 export const metadata = { title: "事项" }
-
-type Item = {
-  id: bigint
-  title: string
-  detail: string
-  status: string
-  group_id: bigint
-  group_name: string
-  sender_name: string
-  due_at: Date | null
-  created_at: Date
-}
 
 function dueTone(due: Date | null): string {
   if (!due) return "text-muted-foreground"
@@ -41,55 +31,16 @@ export default async function BoardListPage(props: {
   const group = Number(sp.group ?? 0) || 0
   const q = (sp.q ?? "").trim()
   const page = Math.max(1, Math.floor(Number(sp.page ?? 1)) || 1)
-  const PER_PAGE = 50
-  // 只有待办按截止时间排；其他状态按入库时间，选「最早入库」时反过来
-  // 排序方向是固定白名单，不经用户输入
   const allowed = status === "new" ? ["due", "new", "old"] : ["new", "old"]
   const sort = allowed.includes(sp.sort ?? "") ? (sp.sort as string) : allowed[0]
 
-  // 用字符串拼 SQL + 参数数组：Prisma.sql 片段在 Next 打包分块后会丢类型，
-  // 被当成 jsonb 绑定参数传下去（WHERE $1 / ORDER BY $2），这里不依赖它。
-  const conds = ["NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled)", "i.status = $1"]
-  const params: unknown[] = [status]
-  if (group) {
-    params.push(group)
-    conds.push(`i.group_id = $${params.length}`)
-  }
-  if (q) {
-    // 搜索词里的 % 和 _ 是 LIKE 的通配符，不转义的话搜「100%」会匹配到一切
-    params.push(`%${q.replace(/[\\%_]/g, "\\$&")}%`)
-    const n = params.length
-    conds.push(`(i.title ILIKE $${n} ESCAPE '\\' OR i.detail ILIKE $${n} ESCAPE '\\' OR i.snapshot ILIKE $${n} ESCAPE '\\')`)
-  }
-  // 排序方向是固定白名单，不经用户输入
-  const order =
-    sort === "old"
-      ? "i.created_at ASC"
-      : sort === "new"
-        ? "i.created_at DESC"
-        : "i.due_at ASC NULLS LAST, i.created_at DESC"
-
-  const [items, groups, counts, job, filtered] = await Promise.all([
-    db.$queryRawUnsafe<Item[]>(
-      `SELECT i.id, i.title, i.detail, i.status, i.group_id, i.group_name, i.sender_name, i.due_at, i.created_at
-       FROM items i WHERE ${conds.join(" AND ")} ORDER BY ${order}, i.id DESC
-       LIMIT ${PER_PAGE} OFFSET ${(page - 1) * PER_PAGE}`,
-      ...params,
-    ),
-    db.groups.findMany({ orderBy: [{ enabled: "desc" }, { id: "asc" }], select: { id: true, name: true } }),
-    db.$queryRaw<Array<{ status: string; n: bigint }>>`
-      SELECT i.status, count(*) AS n FROM items i
-      WHERE NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled) GROUP BY i.status`,
+  const [{ rows, counts: countMap, total: filteredTotal }, groups, job] = await Promise.all([
+    board({ status, group, q, sort, page }),
+    groupList(),
     jobOf(sp.job),
-    db.$queryRawUnsafe<Array<{ n: bigint }>>(
-      `SELECT count(*) AS n FROM items i WHERE ${conds.join(" AND ")}`,
-      ...params,
-    ),
   ])
 
-  const countMap = new Map(counts.map((row) => [row.status, Number(row.n)]))
   const total = STATUSES.reduce((sum, s) => sum + (countMap.get(s.key) ?? 0), 0)
-  const filteredTotal = Number(filtered[0]?.n ?? 0)
   const pages = Math.max(1, Math.ceil(filteredTotal / PER_PAGE))
   const link = (params: Record<string, string | number>) => {
     const search = new URLSearchParams({ status, ...(group ? { group: String(group) } : {}), ...(q ? { q } : {}), sort })
@@ -164,12 +115,12 @@ export default async function BoardListPage(props: {
       </form>
 
       <div className="space-y-3">
-        {items.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">
             {page > 1 && filteredTotal > 0 ? "这一页没有内容，页码可能超范围了。" : "这个筛选下没有事项。"}
           </p>
         ) : (
-          items.map((item) => (
+          rows.map((item) => (
             <article key={String(item.id)} className="space-y-2 rounded-lg border bg-card px-4 py-3.5">
               <Link href={`/item/${item.id}`} prefetch={false} className="block text-base leading-snug font-medium text-primary hover:underline">
                 {item.title}

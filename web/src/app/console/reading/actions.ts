@@ -5,7 +5,7 @@ import { redirect } from "next/navigation"
 
 import { saveLocal } from "@/lib/config"
 import { requireUser } from "@/lib/guard"
-import { submitJob } from "@/lib/notice"
+import { submitJob } from "@/lib/tasks"
 
 export async function saveReading(formData: FormData) {
   await requireUser()

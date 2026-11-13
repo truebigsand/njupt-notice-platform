@@ -5,7 +5,8 @@ import { redirect } from "next/navigation"
 
 import { requireUser } from "@/lib/guard"
 import { db } from "@/lib/db"
-import { STATUSES, submitJob } from "@/lib/notice"
+import { STATUSES } from "@/lib/labels"
+import { submitJob } from "@/lib/tasks"
 
 export async function setStatus(formData: FormData) {
   await requireUser()

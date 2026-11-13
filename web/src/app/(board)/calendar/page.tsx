@@ -1,14 +1,12 @@
 import Link from "next/link"
 
 import { Badge } from "@/components/ui/badge"
-import { db } from "@/lib/db"
+import { calendar, type CalendarRow as Row } from "@/lib/queries/items"
 import { fmtClock } from "@/lib/format"
 
 export const instant = false
 
 export const metadata = { title: "日历" }
-
-type Row = { id: bigint; title: string; due_at: Date; group_name: string; status: string }
 
 const WEEK = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 const DAY_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" })
@@ -23,11 +21,7 @@ function weekdayOf(key: string): string {
 }
 
 export default async function CalendarPage() {
-  const rows = await db.$queryRaw<Row[]>`
-    SELECT i.id, i.title, i.due_at, i.group_name, i.status FROM items i
-    WHERE NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = i.group_id AND NOT g.enabled)
-      AND i.due_at IS NOT NULL AND i.status IN ('new', 'expired')
-    ORDER BY i.due_at`
+  const rows = await calendar()
 
   const days = new Map<string, Row[]>()
   for (const row of rows) {

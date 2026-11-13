@@ -7,9 +7,9 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ReadingPreview } from "@/components/reading-preview"
 import { editable, ready } from "@/lib/config"
-import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
-import { pushKindLabel } from "@/lib/notice"
+import { pushKindLabel } from "@/lib/labels"
+import { recentSends } from "@/lib/queries/console"
 
 import { saveReading, sendReadingNow, sendReadingUrl } from "./actions"
 
@@ -22,11 +22,7 @@ export default async function ReadingPage(props: { searchParams: Promise<{ msg?:
   const { msg } = await props.searchParams
   await ready(true)
   const conf = editable()
-  const pushes = await db.sends.findMany({
-    orderBy: { sent_at: "desc" },
-    take: 12,
-    include: { readings: { select: { title: true, url: true } } },
-  })
+  const pushes = await recentSends(12)
 
   return (
     <>

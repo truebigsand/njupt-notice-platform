@@ -8,9 +8,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { auth } from "@/auth"
 import { JobWatcher } from "@/components/job-watcher"
-import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
-import { STATUSES, channelLabel, jobLabel, jobOf, pushKindLabel } from "@/lib/notice"
+import { STATUSES, channelLabel, jobLabel, pushKindLabel } from "@/lib/labels"
+import { jobOf } from "@/lib/tasks"
+import { detail } from "@/lib/queries/items"
 import { statusButtonTone, statusTone } from "@/lib/status"
 
 import { reanalyze, setStatus } from "../../actions"
@@ -29,24 +30,8 @@ export default async function ItemPage(props: {
   const itemId = BigInt(id)
   await connection() // 会话要读 cookie，先声明动态，别让预渲染去碰随机数
 
-  const [item, sources, files, pushes, job, session] = await Promise.all([
-    db.items.findUnique({ where: { id: itemId } }),
-    // 只取页面用得到的列：snapshot 是整条消息原文，附件正文是 bytea
-    db.item_sources.findMany({
-      where: { item_id: itemId },
-      orderBy: { message_time: "asc" },
-      select: { id: true, group_id: true, group_name: true, sender_name: true, message_time: true, message_id: true },
-    }),
-    db.item_files.findMany({
-      where: { item_id: itemId },
-      orderBy: { id: "asc" },
-      select: { id: true, name: true, size: true, summary: true },
-    }),
-    db.pushes.findMany({
-      where: { item_id: itemId },
-      orderBy: { sent_at: "desc" },
-      select: { id: true, channel: true, kind: true, ok: true, sent_at: true },
-    }),
+  const [{ item, sources, files, pushes }, job, session] = await Promise.all([
+    detail(itemId),
     jobOf(jobParam),
     auth(),
   ])

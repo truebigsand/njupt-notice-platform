@@ -6,8 +6,8 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { db } from "@/lib/db"
 import { ago, fmt, secondsSince } from "@/lib/format"
+import { dbStat, failedJobs, probes, tableCounts } from "@/lib/queries/console"
 
 export const instant = false
 
@@ -37,37 +37,21 @@ function humanSize(bytes: number): string {
 export default async function MonitorPage() {
   await connection()
 
-  const [probes, dbStat, counts, failedJobs] = await Promise.all([
-    db.probe_status.findMany({ orderBy: [{ ok: "asc" }, { name: "asc" }] }),
-    db
-      .$queryRaw<Array<{ size: bigint; tables: bigint; conns: bigint; version: string }>>`
-        SELECT pg_database_size(current_database()) AS size,
-               (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS tables,
-               (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) AS conns,
-               current_setting('server_version') AS version`
-      .catch(() => []),
-    Promise.all([
-      db.items.count().catch(() => null),
-      db.groups.count().catch(() => null),
-      db.events.count().catch(() => null),
-    ]),
-    // 失败的任务没人看就静默了：这里列出来，至少进控制台能看到
-    db.task_queue
-      .findMany({
-        where: { state: "failed" },
-        orderBy: { created_at: "desc" },
-        take: 5,
-        select: { id: true, kind: true, arg: true, result: true, created_at: true },
-      })
-      .catch(() => []),
+  const [probeRows, stat, counts, failed] = await Promise.all([
+    probes(),
+    dbStat(),
+    tableCounts(),
+    failedJobs(5),
   ])
 
-  const [itemCount, groupCount, eventCount] = counts
+  const { items: itemCount, groups: groupCount, events: eventCount } = counts
 
-  const checkedAt = probes.length ? probes.reduce((max, row) => (row.checked_at > max ? row.checked_at : max), probes[0].checked_at) : null
+  const checkedAt = probeRows.length
+    ? probeRows.reduce((max, row) => (row.checked_at > max ? row.checked_at : max), probeRows[0].checked_at)
+    : null
   const probeAge = secondsSince(checkedAt)
   const stale = probeAge === null || probeAge > STALE_MIN * 60
-  const bad = probes.filter((row) => !row.ok)
+  const bad = probeRows.filter((row) => !row.ok)
 
   // 全库导出由宿主主库的每日任务产生
   const logicalDir = process.env.DB_BACKUP_DIR || "/backup"
@@ -80,7 +64,7 @@ export default async function MonitorPage() {
   const dbRows = [
     {
       name: "njupt",
-      stat: dbStat[0],
+      stat,
       extra: [
         itemCount !== null ? `${itemCount} 条事项` : "",
         groupCount !== null ? `${groupCount} 个群` : "",
@@ -113,7 +97,7 @@ export default async function MonitorPage() {
                 <Badge className="bg-emerald-700 text-white">全部正常</Badge>
               )}
               <span>
-                共 {probes.length} 项 · 最近上报 {fmt(checkedAt)}（{ago(probeAge)}）
+                共 {probeRows.length} 项 · 最近上报 {fmt(checkedAt)}（{ago(probeAge)}）
               </span>
             </div>
             {stale ? (
@@ -140,7 +124,7 @@ export default async function MonitorPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {probes.map((row) => (
+              {probeRows.map((row) => (
                 <TableRow key={row.name}>
                   <TableCell>{row.name}</TableCell>
                   <TableCell>
@@ -189,7 +173,7 @@ export default async function MonitorPage() {
             </TableBody>
           </Table>
           <p className="mt-2 text-xs text-muted-foreground">
-            PostgreSQL {dbStat[0]?.version ?? "—"}
+            PostgreSQL {stat?.version ?? "—"}
           </p>
         </CardContent>
       </Card>
@@ -229,7 +213,7 @@ export default async function MonitorPage() {
         </CardContent>
       </Card>
 
-      {failedJobs.length ? (
+      {failed.length ? (
         <Card>
           <CardHeader>
             <CardTitle>失败的任务</CardTitle>
@@ -246,7 +230,7 @@ export default async function MonitorPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {failedJobs.map((row) => (
+                {failed.map((row) => (
                   <TableRow key={String(row.id)}>
                     <TableCell className="tabular-nums">
                       <Link href={`/job/${row.id}`} className="underline underline-offset-4">
