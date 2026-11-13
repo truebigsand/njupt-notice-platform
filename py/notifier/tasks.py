@@ -41,11 +41,11 @@ def _line(it) -> str:
     return f"· {it['title']}{due}\n   {it['group_name'] or it['group_id']}\n   {BOARD}/item/{it['id']}"
 
 
-def _mark(conn, item_id, channel, kind, ok, note=""):
+def _mark(conn, item_id, channel, kind, ok, note="", due_at=None):
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO pushes (item_id, channel, kind, ok, note) VALUES (%s,%s,%s,%s,%s)",
-            (item_id, channel, kind, ok, note[:500]),
+            "INSERT INTO pushes (item_id, channel, kind, due_at, ok, note) VALUES (%s,%s,%s,%s,%s,%s)",
+            (item_id, channel, kind, due_at, ok, note[:500]),
         )
 
 
@@ -82,7 +82,7 @@ async def due_reminders(conn) -> None:
     mail_offsets = _cfg("mail_due_offsets_hours", [24, 2])
     with conn.cursor() as cur:
         cur.execute(
-            """SELECT id, title, topic, due_at, group_name, group_id, detail, updated_at, created_at
+            """SELECT id, title, topic, due_at, group_name, group_id, detail
                FROM items WHERE status = 'new' AND due_at IS NOT NULL
                AND due_at BETWEEN now() AND now() + interval '80 hours' ORDER BY due_at"""
         )
@@ -98,30 +98,25 @@ async def due_reminders(conn) -> None:
             continue
         kind = f"due{off}"
         with conn.cursor() as cur:
-            # 提醒都在截止之前发出，所以不能拿 sent_at 与 due_at 比。
-            # 用「这条事项最后修改之后有没有发过这一档」判断：改期会刷新 updated_at，
-            # 于是改期后能重新提醒；没改期就只发一次。
-            # 再加 6 小时冷却：改说明文字、被同一条消息再次并单都会刷新 updated_at，
-            # 没有这个下限就会把同一档提醒重复发出去。
+            # 同一档同一截止只发一次：改期后 due_at 变了，才会重新提醒；
+            # 改说明文字、被同一条消息再次并单都不影响。发失败的不算数，30 分钟后重试。
             cur.execute(
-                """SELECT 1 FROM pushes WHERE item_id = %s AND kind = %s
-                     AND sent_at >= %s
-                     AND sent_at > now() - interval '6 hours'
+                """SELECT 1 FROM pushes WHERE item_id = %s AND kind = %s AND due_at IS NOT DISTINCT FROM %s
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
-                (it["id"], kind, it["updated_at"] or it["created_at"]),
+                (it["id"], kind, it["due_at"]),
             )
             if cur.fetchone():
                 continue
         left = _left_text(left_h)
         ok, note = await push_qq(f"⏰ {left}\n\n" + _line(it))
-        _mark(conn, it["id"], "qq", kind, ok, note if not ok else "")
+        _mark(conn, it["id"], "qq", kind, ok, note if not ok else "", it["due_at"])
         if off in mail_offsets:
             mok, mnote = await notify(
                 f"[通知平台] {it['title']} {left}",
                 _line(it).replace("\n   ", "\n"),
                 mail=True, kind="notice",
             )
-            _mark(conn, it["id"], "mail", kind, mok, mnote if not mok else "")
+            _mark(conn, it["id"], "mail", kind, mok, mnote if not mok else "", it["due_at"])
         print(f"[due] #{it['id']} {kind}（{left}）→ {'成功' if ok else '失败: ' + note}", flush=True)
 
 
