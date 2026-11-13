@@ -7,8 +7,6 @@ import { db } from "@/lib/db"
 import { replyBot } from "@/lib/qqbot"
 import { signSecret, verifySecret } from "@/lib/qqsign"
 
-export const runtime = "nodejs"
-
 type Payload = { op?: number; t?: string; d?: Record<string, unknown> }
 
 function field(name: string): string {
