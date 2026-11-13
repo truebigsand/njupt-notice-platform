@@ -6,6 +6,8 @@ import type { Item } from "./store"
 import { ready } from "./types"
 
 const TIMEOUT = 25_000
+/** 总上限：域名解析出多个地址时 nodemailer 会逐个重试，每次各占一个连接超时，整体能拖到两三分钟 */
+const CAP = 40_000
 
 type Result = [ok: boolean, note: string]
 
@@ -40,13 +42,18 @@ export async function send(
       greetingTimeout: TIMEOUT,
       socketTimeout: TIMEOUT,
     })
-    await transport.sendMail({
-      from: { name, address: user },
-      to,
-      subject: msg.subject,
-      text: msg.text,
-      html: msg.html || undefined,
-    })
+    const timer = setTimeout(() => transport.close(), CAP)
+    try {
+      await transport.sendMail({
+        from: { name, address: user },
+        to,
+        subject: msg.subject,
+        text: msg.text,
+        html: msg.html || undefined,
+      })
+    } finally {
+      clearTimeout(timer)
+    }
     return [true, `ok · ${name} <${user}> → ${to}`]
   } catch (err) {
     return [false, `${err instanceof Error ? err.name : "Error"}: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]
