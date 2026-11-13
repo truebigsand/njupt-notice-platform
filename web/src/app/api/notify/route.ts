@@ -9,7 +9,6 @@ type Payload = {
   html?: string
   qq?: boolean
   mail?: boolean
-  uin?: number | string
   kind?: string
 }
 
@@ -23,7 +22,6 @@ export async function POST(request: Request) {
     html: String(body.html ?? ""),
     qq: Boolean(body.qq),
     mail: Boolean(body.mail),
-    uin: body.uin,
     kind: String(body.kind ?? "console"),
   })
 

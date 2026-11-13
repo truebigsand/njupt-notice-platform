@@ -5,195 +5,194 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { editable, ready } from "@/lib/config"
+import { loadItems } from "@/lib/channels/store"
+import { DEFS, TYPES } from "@/lib/channels/types"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
-import { channelLabel } from "@/lib/notice"
 
-import { saveChannels, testChannel } from "./actions"
+import { addChannel, deleteChannel, moveChannel, saveChannel, testChannel } from "./actions"
 
 export const instant = false
 
 export const metadata = { title: "通知通道" }
 
-const SECRET_SUFFIX = ["password", "token", "secret"]
-
-function isSecret(key: string) {
-  return SECRET_SUFFIX.some((suffix) => key.endsWith(suffix))
-}
-
-type Field = { key: string; label: string; hint?: string; type?: string }
-
-const SMTP_FIELDS: Field[] = [
-  { key: "smtp_host", label: "SMTP 主机" },
-  { key: "smtp_port", label: "SMTP 端口" },
-  { key: "smtp_ssl", label: "安全方式", hint: "true=SSL(465)，false=STARTTLS(587)" },
-  { key: "smtp_user", label: "发件账号" },
-  { key: "smtp_password", label: "发件口令", hint: "留空＝不改", type: "password" },
-  { key: "smtp_to", label: "收件人", hint: "多个用英文逗号分隔" },
-  { key: "from_name", label: "显示名 · 控制台", hint: "控制台自己发测试邮件时显示" },
-  { key: "from_name_notice", label: "显示名 · 通知平台", hint: "看板提醒与每日摘要" },
-  { key: "from_name_reading", label: "显示名 · 读报", hint: "读报推送" },
-]
-
-const QQ_FIELDS: Field[] = [
-  { key: "qq_url", label: "OneBot 地址", hint: "ws://主机:端口" },
-  { key: "qq_token", label: "OneBot token", hint: "留空＝不改", type: "password" },
-  { key: "qq_default_uin", label: "默认收件 QQ" },
-]
-
-const BOT_FIELDS: Field[] = [
-  { key: "qqbot_appid", label: "AppID", hint: "QQ 开放平台 → 开发设置" },
-  { key: "qqbot_app_secret", label: "AppSecret", hint: "留空＝不改", type: "password" },
-  { key: "qqbot_openid", label: "收件 openid", hint: "在 QQ 里给机器人发一句话后自动写入" },
-]
-
-const TRANSPORTS = [
-  { value: "bot", label: "官方机器人" },
-  { value: "onebot", label: "OneBot" },
-  { value: "auto", label: "官方机器人优先，确定没发出去时回落 OneBot" },
-]
+const SELECT = "h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 
 export default async function ChannelsPage(props: { searchParams: Promise<{ msg?: string }> }) {
   await connection()
   const { msg } = await props.searchParams
-  await ready(true)
-  const conf = editable()
-  const value = (key: string) => (isSecret(key) ? "" : (conf[`channels.${key}`] ?? ""))
-  const isSet = (key: string) => Boolean(conf[`channels.${key}`])
+  const items = await loadItems()
   const tests = await db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 8 })
+  const labelOf = (id: string) => {
+    const item = items.find((entry) => entry.id === id)
+    return item ? `${DEFS[item.type].label} · ${item.name}` : id
+  }
 
   return (
     <>
       <h1 className="text-xl font-semibold">通知通道</h1>
-      {msg ? (
-        <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">{msg}</div>
-      ) : null}
+      {msg ? <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">{msg}</div> : null}
 
       <Card>
         <CardHeader>
-          <CardTitle>邮件（SMTP）</CardTitle>
+          <CardTitle>通道列表</CardTitle>
           <CardDescription>
-            保存后立即生效。
+            按顺序发送：模式为「兜底」的通道，只在该族一条都没发成时才会尝试。保存后立即生效。
           </CardDescription>
         </CardHeader>
+        <CardContent className="space-y-4">
+          {items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">还没有通道，先在下面添加一条。</p>
+          ) : (
+            items.map((item, index) => {
+              const def = DEFS[item.type]
+              return (
+                <div key={item.id} className="space-y-3 rounded-lg border p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="secondary">{def.label}</Badge>
+                    <span className="text-xs text-muted-foreground">{item.id}</span>
+                    <span className="text-sm">{item.enabled ? "启用" : "已停用"}</span>
+                    <div className="ml-auto flex gap-2">
+                      <form action={moveChannel}>
+                        <input type="hidden" name="id" value={item.id} />
+                        <input type="hidden" name="delta" value="-1" />
+                        <Button type="submit" size="sm" variant="outline" disabled={index === 0}>
+                          上移
+                        </Button>
+                      </form>
+                      <form action={moveChannel}>
+                        <input type="hidden" name="id" value={item.id} />
+                        <input type="hidden" name="delta" value="1" />
+                        <Button type="submit" size="sm" variant="outline" disabled={index === items.length - 1}>
+                          下移
+                        </Button>
+                      </form>
+                      <form action={deleteChannel}>
+                        <input type="hidden" name="id" value={item.id} />
+                        <Button type="submit" size="sm" variant="destructive">
+                          删除
+                        </Button>
+                      </form>
+                    </div>
+                  </div>
+
+                  <form action={saveChannel} className="space-y-3">
+                    <input type="hidden" name="id" value={item.id} />
+                    <div className="grid gap-3 md:grid-cols-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`name-${item.id}`}>名称</Label>
+                        <Input id={`name-${item.id}`} name="name" defaultValue={item.name} />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`enabled-${item.id}`}>启用</Label>
+                        <label className="flex h-9 items-center gap-2 text-sm" htmlFor={`enabled-${item.id}`}>
+                          <input
+                            id={`enabled-${item.id}`}
+                            name="enabled"
+                            type="checkbox"
+                            defaultChecked={item.enabled}
+                            className="size-4 rounded border-input"
+                          />
+                          参与发送
+                        </label>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`mode-${item.id}`}>模式</Label>
+                        <select id={`mode-${item.id}`} name="mode" defaultValue={item.mode} className={SELECT}>
+                          <option value="always">总是发</option>
+                          <option value="fallback">兜底</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 md:grid-cols-3">
+                      {def.fields.map((field) => (
+                        <div key={field.key} className="space-y-1.5">
+                          <Label htmlFor={`${item.id}-${field.key}`}>{field.label}</Label>
+                          {field.options ? (
+                            <select
+                              id={`${item.id}-${field.key}`}
+                              name={field.key}
+                              defaultValue={item.config[field.key] || field.options[0].value}
+                              className={SELECT}
+                            >
+                              {field.options.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <Input
+                              id={`${item.id}-${field.key}`}
+                              name={field.key}
+                              type={field.secret ? "password" : "text"}
+                              defaultValue={field.secret ? "" : (item.config[field.key] ?? "")}
+                              placeholder={field.secret && item.config[field.key] ? "已设置，留空＝不改" : ""}
+                            />
+                          )}
+                          {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
+                        </div>
+                      ))}
+                    </div>
+
+                    <Button type="submit">保存这一条</Button>
+                  </form>
+                </div>
+              )
+            })
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>添加通道</CardTitle>
+          <CardDescription>同一种类型可以加多条，比如两个收件邮箱。</CardDescription>
+        </CardHeader>
         <CardContent>
-          <form action={saveChannels} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-3">
-              {SMTP_FIELDS.map((field) => (
-                <div key={field.key} className="space-y-1.5">
-                  <Label htmlFor={field.key}>{field.label}</Label>
-                  {field.key === "smtp_ssl" ? (
-                    <select
-                      id={field.key}
-                      name={field.key}
-                      defaultValue={value(field.key) || "false"}
-                      className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                    >
-                      <option value="false">STARTTLS（587）</option>
-                      <option value="true">SSL（465）</option>
-                    </select>
-                  ) : (
-                    <Input
-                      id={field.key}
-                      name={field.key}
-                      type={field.type === "password" ? "password" : "text"}
-                      defaultValue={value(field.key)}
-                      placeholder={isSecret(field.key) && isSet(field.key) ? "已设置，留空＝不改" : ""}
-                    />
-                  )}
-                  {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
-                </div>
-              ))}
-            </div>
-
-            <div className="border-t pt-4">
-              <h3 className="mb-3 text-sm font-medium">QQ（OneBot）</h3>
-              <div className="grid gap-4 md:grid-cols-3">
-                {QQ_FIELDS.map((field) => (
-                  <div key={field.key} className="space-y-1.5">
-                    <Label htmlFor={field.key}>{field.label}</Label>
-                    <Input
-                      id={field.key}
-                      name={field.key}
-                      type={field.type === "password" ? "password" : "text"}
-                      defaultValue={value(field.key)}
-                      placeholder={isSecret(field.key) && isSet(field.key) ? "已设置，留空＝不改" : ""}
-                    />
-                    {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
-                  </div>
+          <form action={addChannel} className="flex flex-wrap items-end gap-2">
+            <div className="w-64 space-y-1.5">
+              <Label htmlFor="type">类型</Label>
+              <select id="type" name="type" className={SELECT} defaultValue={TYPES[0]}>
+                {TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {DEFS[type].label}
+                  </option>
                 ))}
-              </div>
+              </select>
             </div>
-
-            <div className="border-t pt-4">
-              <h3 className="mb-3 text-sm font-medium">QQ 官方机器人</h3>
-              <div className="grid gap-4 md:grid-cols-3">
-                {BOT_FIELDS.map((field) => (
-                  <div key={field.key} className="space-y-1.5">
-                    <Label htmlFor={field.key}>{field.label}</Label>
-                    <Input
-                      id={field.key}
-                      name={field.key}
-                      type={field.type === "password" ? "password" : "text"}
-                      defaultValue={value(field.key)}
-                      placeholder={isSecret(field.key) && isSet(field.key) ? "已设置，留空＝不改" : ""}
-                    />
-                    {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
-                  </div>
-                ))}
-                <div className="space-y-1.5">
-                  <Label htmlFor="qq_transport">QQ 出口</Label>
-                  <select
-                    id="qq_transport"
-                    name="qq_transport"
-                    defaultValue={value("qq_transport") || "bot"}
-                    className="h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                  >
-                    {TRANSPORTS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-xs text-muted-foreground">三项 AppID/AppSecret/openid 齐全才走官方机器人</p>
-                </div>
-              </div>
-            </div>
-
-            <Button type="submit">保存设置</Button>
+            <Button type="submit" variant="outline">
+              添加
+            </Button>
           </form>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>基础测试</CardTitle>
+          <CardTitle>发送测试</CardTitle>
           <CardDescription>点一下立刻发出，结果当场回显并入库，不等任何定时任务。</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {[
-              { which: "qq", label: "发一条 QQ" },
-              { which: "mail", label: "发一封邮件" },
-              { which: "both", label: "各发一条" },
-            ].map((item) => (
-              <form key={item.which} action={testChannel}>
-                <input type="hidden" name="which" value={item.which} />
-                <Button type="submit" variant={item.which === "both" ? "default" : "outline"}>
-                  {item.label}
-                </Button>
-              </form>
-            ))}
-          </div>
+        <CardContent>
           <form action={testChannel} className="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="which" value="both" />
+            <div className="w-64 space-y-1.5">
+              <Label htmlFor="which">通道</Label>
+              <select id="which" name="which" className={SELECT} defaultValue="all">
+                <option value="all">全部启用的通道</option>
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {DEFS[item.type].label} · {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="min-w-64 flex-1 space-y-1.5">
-              <Label htmlFor="text">自定义测试正文（可留空）</Label>
+              <Label htmlFor="text">自定义正文（可留空）</Label>
               <Input id="text" name="text" placeholder="留空则用默认正文" />
             </div>
             <Button type="submit" variant="outline">
-              用这段正文测试
+              发送
             </Button>
           </form>
         </CardContent>
@@ -211,7 +210,7 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-40">时间</TableHead>
-                  <TableHead className="w-20">通道</TableHead>
+                  <TableHead className="w-56">通道</TableHead>
                   <TableHead className="w-20">结果</TableHead>
                   <TableHead>说明</TableHead>
                 </TableRow>
@@ -220,11 +219,15 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
                 {tests.map((row) => (
                   <TableRow key={String(row.id)}>
                     <TableCell className="whitespace-nowrap">{fmt(row.ts)}</TableCell>
-                    <TableCell>{channelLabel(row.channel)}</TableCell>
+                    <TableCell className="max-w-0 truncate" title={row.channel}>
+                      {labelOf(row.channel)}
+                    </TableCell>
                     <TableCell>
                       <Badge variant={row.ok ? "secondary" : "destructive"}>{row.ok ? "成功" : "失败"}</Badge>
                     </TableCell>
-                    <TableCell className="max-w-0 truncate text-muted-foreground" title={row.note}>{row.note}</TableCell>
+                    <TableCell className="max-w-0 truncate text-muted-foreground" title={row.note}>
+                      {row.note}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

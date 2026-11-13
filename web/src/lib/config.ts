@@ -23,7 +23,6 @@ function readToml(file: string): Rec {
 
 const DEFAULTS = readToml(path.join(configDir(), "config.toml"))
 
-const NUMERIC_KEYS = new Set(["channels.smtp_port", "channels.qq_default_uin"])
 const LIST_KEYS = new Set(["reading.sections"])
 
 let overrides: Record<string, string> = {}
@@ -32,10 +31,6 @@ let inFlight: Promise<void> | null = null
 
 function coerce(key: string, raw: string): unknown {
   if (LIST_KEYS.has(key)) return raw.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean)
-  if (NUMERIC_KEYS.has(key)) {
-    const n = Number(raw)
-    return Number.isFinite(n) ? n : 0
-  }
   return raw
 }
 
@@ -89,7 +84,7 @@ export function section(name: string): Rec {
 
 export function editable(): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const sec of ["channels", "reading"]) {
+  for (const sec of ["reading"]) {
     for (const [key, value] of Object.entries(section(sec))) {
       out[`${sec}.${key}`] = Array.isArray(value) ? value.join(", ") : value == null ? "" : String(value)
     }

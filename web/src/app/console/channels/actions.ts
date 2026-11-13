@@ -3,72 +3,93 @@
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
+import { testItem } from "@/lib/channels"
+import { loadItems, newItem, saveItems } from "@/lib/channels/store"
+import { defOf, type ChannelType } from "@/lib/channels/types"
 import { db } from "@/lib/db"
-import { notify } from "@/lib/channels"
-import { saveLocal } from "@/lib/config"
 import { requireUser } from "@/lib/guard"
 
-const CHANNEL_KEYS = [
-  "smtp_host",
-  "smtp_port",
-  "smtp_ssl",
-  "smtp_user",
-  "smtp_password",
-  "smtp_to",
-  "from_name",
-  "from_name_notice",
-  "from_name_reading",
-  "qq_url",
-  "qq_token",
-  "qq_default_uin",
-  "qqbot_appid",
-  "qqbot_app_secret",
-  "qqbot_openid",
-  "qq_transport",
-] as const
-
-const SECRET_SUFFIX = ["password", "token", "secret"]
-
-function isSecret(key: string) {
-  return SECRET_SUFFIX.some((suffix) => key.endsWith(suffix))
+function back(msg: string): never {
+  revalidatePath("/console/channels")
+  redirect(`/console/channels?msg=${encodeURIComponent(msg)}`)
 }
 
-export async function saveChannels(formData: FormData) {
+export async function addChannel(formData: FormData) {
   await requireUser()
-  const updates: Record<string, string> = {}
-  for (const key of CHANNEL_KEYS) {
-    if (!formData.has(key)) continue
-    const value = String(formData.get(key) ?? "").trim()
-    if (isSecret(key) && value === "") continue
-    updates[`channels.${key}`] = value
+  const type = String(formData.get("type") ?? "") as ChannelType
+  const def = defOf(type)
+  if (!def) back("未知的通道类型")
+  const items = await loadItems()
+  items.push(newItem(type))
+  await saveItems(items)
+  back(`已添加 ${def.label}`)
+}
+
+export async function saveChannel(formData: FormData) {
+  await requireUser()
+  const id = String(formData.get("id") ?? "")
+  const items = await loadItems()
+  const item = items.find((entry) => entry.id === id)
+  if (!item) back("通道不存在")
+  const def = defOf(item.type)
+  if (!def) back("通道类型无法识别")
+
+  item.name = String(formData.get("name") ?? "").trim() || item.id
+  item.enabled = formData.get("enabled") === "on"
+  item.mode = formData.get("mode") === "fallback" ? "fallback" : "always"
+  for (const field of def.fields) {
+    if (!formData.has(field.key)) continue
+    const value = String(formData.get(field.key) ?? "").trim()
+    if (field.secret && value === "") continue // 留空＝保留原值
+    item.config[field.key] = value
   }
-  const out = await saveLocal(updates)
-  revalidatePath("/console/channels")
-  redirect(`/console/channels?msg=${encodeURIComponent(`已保存 ${out.changed.length} 项`)}`)
+  await saveItems(items)
+  back(`已保存 ${item.name}`)
+}
+
+export async function deleteChannel(formData: FormData) {
+  await requireUser()
+  const id = String(formData.get("id") ?? "")
+  const items = await loadItems()
+  const rest = items.filter((entry) => entry.id !== id)
+  if (rest.length === items.length) back("通道不存在")
+  await saveItems(rest)
+  back("已删除通道")
+}
+
+export async function moveChannel(formData: FormData) {
+  await requireUser()
+  const id = String(formData.get("id") ?? "")
+  const delta = Number(formData.get("delta") ?? 0)
+  const items = await loadItems()
+  const from = items.findIndex((entry) => entry.id === id)
+  const to = from + delta
+  if (from < 0 || to < 0 || to >= items.length) back("已经在头/尾了")
+  const [item] = items.splice(from, 1)
+  items.splice(to, 0, item)
+  await saveItems(items)
+  back("已调整顺序")
 }
 
 export async function testChannel(formData: FormData) {
   await requireUser()
-  const which = String(formData.get("which") ?? "both")
+  const which = String(formData.get("which") ?? "all")
   const text = String(formData.get("text") ?? "").trim()
   const stamp = new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })
   const body = text || `NJUPT 控制台 · 通道测试 ${stamp}`
+  const items = await loadItems()
+  const targets = which === "all" ? items.filter((item) => item.enabled) : items.filter((item) => item.id === which)
+  if (!targets.length) back("没有可测的通道")
+
   const parts: string[] = []
-
-  if (which === "qq" || which === "both") {
-    const [ok, note] = await import("@/lib/channels").then((m) => m.sendQQ(body))
-    await db.channel_tests.create({ data: { channel: "qq", ok, note: note.slice(0, 300) } })
-    parts.push(`QQ=${ok ? "成功" : `失败: ${note}`}`)
-  }
-  if (which === "mail" || which === "both") {
-    const [ok, note] = await notify(`[NJUPT 控制台] 通道测试 ${stamp}`, body, {
-      mail: true,
+  for (const item of targets) {
+    const [ok, note] = await testItem(item.id, {
+      subject: `[NJUPT 控制台] 通道测试 ${stamp}`,
+      text: body,
       kind: "console",
-    }).then((r) => r.mail ?? [false, "未发送"])
-    await db.channel_tests.create({ data: { channel: "mail", ok, note: note.slice(0, 300) } })
-    parts.push(`邮件=${ok ? "成功" : `失败: ${note}`}`)
+    })
+    await db.channel_tests.create({ data: { channel: item.id, ok, note: note.slice(0, 300) } })
+    parts.push(`${item.name || item.id}=${ok ? "成功" : `失败: ${note}`}`)
   }
-
-  revalidatePath("/console/channels")
-  redirect(`/console/channels?msg=${encodeURIComponent(parts.join("；"))}`)
+  back(parts.join("；"))
 }
