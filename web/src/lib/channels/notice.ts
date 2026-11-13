@@ -2,6 +2,18 @@
 
 const TZ = "Asia/Shanghai"
 
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif"
+const KICKER = "margin:0 0 8px;font-size:12px;letter-spacing:.14em;color:#8b949e"
+const TITLE = "margin:0 0 16px;font-size:22px;line-height:1.45;font-weight:700"
+const H2 = "margin:22px 0 10px;font-size:14px;letter-spacing:.04em;color:#57606a"
+const LIST = "margin:0;padding-left:20px;color:#1f2328"
+const HR = "border:0;border-top:1px solid #dfe3e8;margin:22px 0"
+
+/** 邮件统一外壳：浅灰底、白卡片、统一字体与行高。 */
+function shell(body: string): string {
+  return `<div style="margin:0;padding:24px 12px;background:#f5f6f8"><div style="max-width:680px;margin:0 auto;padding:30px 28px;background:#ffffff;border:1px solid #dfe3e8;border-radius:10px;font:16px/1.75 ${FONT};color:#1f2328">${body}</div></div>`
+}
+
 export type NoticeItem = {
   id?: number | string
   title: string
@@ -119,27 +131,38 @@ export function html(notice: Notice): string {
   if (notice.kind === "raw") return notice.html ?? ""
   const escape = (text: string) => text.replace(/[<>&]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[ch] ?? ch)
   const items = notice.items ?? []
-  if (notice.kind === "test") return `<p><strong>${escape(notice.title ?? "")}</strong></p>`
+  if (notice.kind === "test") return shell(`<p style="margin:0"><strong>${escape(notice.title ?? "")}</strong></p>`)
   const parts: string[] = []
   if (notice.kind === "due") {
-    parts.push(`<h2>⏰ ${escape(notice.title ?? "")}</h2>`)
+    parts.push(`<div style="${KICKER}">到期提醒</div>`)
+    parts.push(`<h1 style="${TITLE}">⏰ ${escape(notice.title ?? "")}</h1>`)
     if (items[0]) {
-      parts.push(`<p><strong>${escape(items[0].title)}</strong><br>${escape(meta(items[0]))}</p>`)
+      parts.push(`<p style="margin:0 0 10px;font-size:17px;font-weight:600">${escape(items[0].title)}</p>`)
+      parts.push(`<p style="margin:0;color:#57606a;font-size:14px">${escape(meta(items[0]))}</p>`)
     }
   } else if (notice.kind === "new") {
-    parts.push(`<h2>📌 ${items.length} 条新事项</h2>`)
-    parts.push(`<ul>${items.map((it) => `<li>${escape(it.title)}${meta(it) ? ` — ${escape(meta(it))}` : ""}</li>`).join("")}</ul>`)
+    parts.push(`<h1 style="${TITLE}">📌 ${items.length} 条新事项</h1>`)
+    parts.push(`<ul style="${LIST}">${items.map((it) => `<li style="margin:0 0 8px">${escape(it.title)}${meta(it) ? ` <span style="color:#8b949e;font-size:14px">— ${escape(meta(it))}</span>` : ""}</li>`).join("")}</ul>`)
   } else {
-    parts.push(`<h2>📋 ${escape(notice.title ?? "")}</h2>`)
+    parts.push(`<h1 style="${TITLE}">📋 ${escape(notice.title ?? "")}</h1>`)
     if (items.length) {
-      parts.push(`<h3>事项 ${items.length} 条</h3>`)
-      parts.push(`<ul>${items.map((it) => `<li>${escape(it.title)}${meta(it) ? ` — ${escape(meta(it))}` : ""}</li>`).join("")}</ul>`)
+      parts.push(`<h2 style="${H2}">事项 ${items.length} 条</h2>`)
+      parts.push(`<ul style="${LIST}">${items.map((it) => `<li style="margin:0 0 8px">${escape(it.title)}${meta(it) ? ` <span style="color:#8b949e;font-size:14px">— ${escape(meta(it))}</span>` : ""}</li>`).join("")}</ul>`)
     }
-    if (notice.notes?.length) parts.push(`<h3>其余动态</h3><ul>${notice.notes.map((n) => `<li>${escape(n)}</li>`).join("")}</ul>`)
-    if (notice.gaps?.length) parts.push(`<h3>采集缺口</h3><ul>${notice.gaps.map((g) => `<li>${escape(g)}</li>`).join("")}</ul>`)
+    if (notice.notes?.length) {
+      parts.push(`<h2 style="${H2}">其余动态</h2>`)
+      parts.push(`<ul style="${LIST}">${notice.notes.map((n) => `<li style="margin:0 0 8px">${escape(n)}</li>`).join("")}</ul>`)
+    }
+    if (notice.gaps?.length) {
+      parts.push(`<h2 style="${H2}">采集缺口</h2>`)
+      parts.push(`<ul style="${LIST}">${notice.gaps.map((g) => `<li style="margin:0 0 8px">${escape(g)}</li>`).join("")}</ul>`)
+    }
   }
-  if (notice.url) parts.push(`<p><a href="${escape(notice.url)}">打开看板</a></p>`)
-  return parts.join("\n")
+  if (notice.url) {
+    parts.push(`<hr style="${HR}">`)
+    parts.push(`<p style="margin:0"><a href="${escape(notice.url)}" style="color:#2563eb;text-decoration:none">打开看板</a></p>`)
+  }
+  return shell(parts.join("\n"))
 }
 
 export function subjectOf(notice: Notice, fallback: string): string {
