@@ -1,9 +1,9 @@
-# 探活：每 2 分钟一轮。目标清单写在 py/jobs/watchdog.py 里。
-# 间隔 120 秒，activeDeadlineSeconds 必须更短，否则超时的那轮会压住下一轮。
+# 定时任务：每 2 分钟一轮，跑 schedules 表里到点的作业（读报 / 提醒 / 日报 / 自检 / 探活）。
+# 加一个定时任务只改表，不改这份清单；作业之间互不调用，单作业超时由表里的 deadline_sec 控制。
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: njupt-watchdog
+  name: njupt-runner
   namespace: njupt
   labels:
     app.kubernetes.io/part-of: njupt
@@ -12,12 +12,12 @@ spec:
   timeZone: Asia/Shanghai
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 60
-  successfulJobsHistoryLimit: 3
+  successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
       backoffLimit: 0
-      activeDeadlineSeconds: 100
+      activeDeadlineSeconds: 360
       template:
         metadata:
           labels:
@@ -39,10 +39,10 @@ spec:
             runAsGroup: 1000
             runAsNonRoot: true
           containers:
-            - name: watchdog
+            - name: runner
               image: njupt-worker:REPLACE
               imagePullPolicy: IfNotPresent
-              command: ["python3", "-m", "jobs.watchdog", "--once"]
+              command: ["python3", "-m", "jobs.runner", "--once"]
               workingDir: /app/py
               envFrom:
                 - secretRef:
@@ -57,10 +57,10 @@ spec:
               resources:
                 requests:
                   cpu: 50m
-                  memory: 96Mi
+                  memory: 128Mi
                 limits:
                   cpu: 500m
-                  memory: 256Mi
+                  memory: 384Mi
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:

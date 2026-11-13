@@ -12,11 +12,9 @@
 from __future__ import annotations
 
 import asyncio
-import html as html_mod
 import random
 import re
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import httpx
 from psycopg.types.json import Jsonb
@@ -28,9 +26,8 @@ from njupt.notify import notify
 from . import reading_ai
 from .reading_parse import (BASE, MIN_WORDS, _SEP_RE, _extract, _text, _words,  # noqa: F401
                             norm_url)
+from .reading_render import SECTIONS, TZ, render
 
-TZ = ZoneInfo("Asia/Shanghai")
-SECTIONS = {"culture": "文化", "opinion": "观点"}
 UA = {"User-Agent": "Mozilla/5.0 (compatible; njupt-console/0.1; +https://console.example.com)"}
 MAX_FETCH = 24          # 一轮最多抓多少篇；按板块平分，避免前一个板块吃满预算
 MAX_PAGES = 5           # 分页文章最多跟几页（正文跨页，须拼接）
@@ -154,100 +151,6 @@ def subject_of(art: dict) -> str:
     return f"[China Daily] {day} · {SECTIONS.get(art['section'], art['section'])} · {art['title']}"
 
 
-def _http_url(value: str) -> str:
-    """只放行 http(s)：标题/图片/链接都来自被抓页面或用户输入，不能直接拼进 HTML。"""
-    v = (value or "").strip()
-    return v if re.match(r"^https?://", v, re.I) else ""
-
-
-FONT = ("-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB',"
-        "'Microsoft YaHei',sans-serif")
-RULE = "─" * 18
-
-
-def _esc(value: str) -> str:
-    return html_mod.escape(value or "", quote=True)
-
-
-def _hr() -> str:
-    return '<hr style="border:0;border-top:1px solid #dfe3e8;margin:22px 0">'
-
-
-def _label(text: str) -> str:
-    return f'<div style="margin:0 0 10px;font-size:12px;letter-spacing:.14em;color:#8b949e">{_esc(text)}</div>'
-
-
-def _summary_html(summary: dict | None) -> str:
-    """摘要三部分用不同呈现：介绍加粗、细节正文、评论左侧竖线引用。"""
-    if not summary:
-        return ""
-    blocks: list[str] = []
-    for lang, head in (("en", "ENGLISH SUMMARY"), ("zh", "中文摘要")):
-        part = summary.get(lang) or {}
-        rows: list[str] = []
-        if part.get("intro"):
-            rows.append(f'<p style="margin:0 0 12px;font-size:17px;font-weight:600;line-height:1.65">{_esc(part["intro"])}</p>')
-        if part.get("detail"):
-            rows.append(f'<p style="margin:0 0 12px;color:#374151">{_esc(part["detail"])}</p>')
-        if part.get("comment"):
-            rows.append(
-                '<p style="margin:0;padding:10px 14px;border-left:3px solid #d0d7de;background:#f6f8fa;'
-                f'color:#374151">{_esc(part["comment"])}</p>'
-            )
-        if rows:
-            blocks.append(_label(head) + "".join(rows))
-    return f"{_hr()}".join(["", *blocks]) if blocks else ""
-
-
-def render(art: dict, summary: dict | None = None) -> tuple[str, str]:
-    """返回 (纯文本, HTML)。版式：抬头 → 摘要（英/中）→ 正文，块之间用分隔线。"""
-    link = _http_url(art["url"])
-    day = (art.get("published_at") or datetime.now(TZ)).strftime("%m-%d")
-    meta = " · ".join(x for x in (SECTIONS.get(art["section"], art["section"]), day,
-                                  f"{art.get('words', 0)} 词") if x)
-
-    # 纯文本：块之间用横线分隔，摘要的评论前面加「评论：」
-    parts: list[str] = [art["title"], meta, link, "", RULE, ""]
-    for lang, head in (("en", "English summary"), ("zh", "中文摘要")):
-        part = (summary or {}).get(lang) or {}
-        rows: list[str] = []
-        if part.get("intro"):
-            rows.append(part["intro"])
-        if part.get("detail"):
-            rows.append(part["detail"])
-        if part.get("comment"):
-            rows.append(f"评论：{part['comment']}")
-        if rows:
-            parts += [head, ""]
-            for row in rows:
-                parts += [row, ""]
-            parts += [RULE, ""]
-    parts += ["正文", "", *art["body"].split("\n\n"), "", RULE, "", f"原文：{link}", ""]
-    text = "\n".join(parts)
-
-    image = _http_url(art.get("image_url") or "")
-    cover = (f'<p style="margin:0 0 20px"><img src="{_esc(image)}" alt="" '
-             'style="max-width:100%;border-radius:8px;display:block"></p>') if image else ""
-    paras = "".join(f'<p style="margin:0 0 14px">{_esc(p)}</p>' for p in art["body"].split("\n\n") if p.strip())
-    html = (
-        '<div style="margin:0;padding:24px 12px;background:#f5f6f8">'
-        f'<div style="max-width:680px;margin:0 auto;padding:30px 28px;background:#ffffff;'
-        f'border:1px solid #e6e8ec;border-radius:10px;font:16px/1.75 {FONT};color:#1f2328">'
-        f'<div style="font-size:12px;letter-spacing:.12em;color:#8b949e">{_esc(meta)}</div>'
-        f'<h1 style="margin:8px 0 16px;font-size:23px;line-height:1.45;font-weight:700">{_esc(art["title"])}</h1>'
-        f"{cover}"
-        f"{_summary_html(summary)}"
-        f"{_hr()}"
-        '<div style="margin:0 0 12px;font-size:12px;letter-spacing:.14em;color:#8b949e">正文</div>'
-        f"{paras}"
-        f"{_hr()}"
-        '<p style="margin:0;font-size:13px;color:#8b949e">原文 '
-        f'<a href="{_esc(link)}" style="color:#2563eb;text-decoration:none">{_esc(link.split("//")[-1].split("/")[0])}</a></p>'
-        "</div></div>"
-    )
-    return text, html
-
-
 def save_reading(conn, art: dict) -> int:
     with conn.cursor() as cur:
         cur.execute("""INSERT INTO articles (url, section, title, published_at, words, body, image_url)
@@ -357,58 +260,38 @@ def _alerted_today(conn) -> bool:
         return cur.fetchone() is not None
 
 
-async def tick() -> dict:
-    """跑一轮调度判断：到点且今天没发过就发；失败每 10 分钟重试；23:55 仍未成功则告警。
+async def job(conn) -> dict:
+    """一轮调度判断：到点且今天没发过就发；失败每 10 分钟重试；23:55 仍未成功则告警。
 
-    每轮单独取连接：数据库重启或连接被断，下一轮自然恢复，不会卡死在半死状态。
-    返回本轮做了什么，供 timer 模式打印到 journal。
+    什么时候轮到本函数由 schedules 表决定，这里只回答「这一轮该不该发」。
     """
     cfg = CFG.get("reading") or {}
     at = str(cfg.get("send_at") or "18:30")
-    conn = None
-    result = {"action": "idle", "ok": None, "note": ""}
     try:
         hh, mm = (int(x) for x in at.split(":"))
-    except ValueError:  # 配置被写坏时不要每轮崩一次，退回默认值并留痕
+    except ValueError:  # 配置被写坏时不要每轮崩一次，退回默认值
         hh, mm = 18, 30
-    try:
-        conn = db.connect()
-        db.beat(conn, 4, "读报定时", note=at)
-        now = datetime.now(TZ)
-        if (now.hour, now.minute) >= (hh, mm) and not _sent_today(conn):
-            if now.hour == 23 and now.minute >= 55:
-                # 定时器每 5 分钟一轮，23:59 那一次不存在，所以用 23:55 兜底
-                if not _alerted_today(conn):
-                    last = _last_attempt(conn)
-                    mok, mnote = await notify(
-                        "[读报] 今天没能发出",
-                        f"今天（{now:%Y-%m-%d}）的读报未能发出。\n最后一次尝试：{last or '无'}\n"
-                        f"按约定不跨日补发，明天 {hh:02d}:{mm:02d} 继续。", mail=True)
-                    mark(conn, None, "alert", mok, mnote)
-                    db.event("warn", "reading", f"当天未发出，告警邮件：{'成功' if mok else mnote}")
-                    result = {"action": "alert", "ok": mok, "note": mnote}
-            else:
-                last = _last_attempt(conn)
-                if last is None or (now - last.astimezone(TZ)) >= timedelta(minutes=10):
-                    ok, note, art = await try_send(conn)
-                    result = {"action": "send", "ok": ok, "note": note,
-                              "title": (art or {}).get("title", "")}
-    except Exception as e:
-        db.event("error", "reading", f"调度异常 {type(e).__name__}: {e}")
-        result = {"action": "error", "ok": False, "note": f"{type(e).__name__}: {e}"}
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
-    return result
-
-
-async def scheduler() -> None:
-    while True:
-        await tick()
-        await asyncio.sleep(60)
+    db.beat(conn, "reading", note=at)
+    now = datetime.now(TZ)
+    if (now.hour, now.minute) < (hh, mm) or _sent_today(conn):
+        return {"action": "idle", "ok": True, "note": ""}
+    if now.hour == 23 and now.minute >= 50:
+        # 调度落在偶数分钟的 10 分钟栅格上，23:50 是当天最后一次能报警的机会
+        if _alerted_today(conn):
+            return {"action": "idle", "ok": True, "note": "今天已告警"}
+        last = _last_attempt(conn)
+        mok, mnote = await notify(
+            "[读报] 今天没能发出",
+            f"今天（{now:%Y-%m-%d}）的读报未能发出。\n最后一次尝试：{last or '无'}\n"
+            f"按约定不跨日补发，明天 {hh:02d}:{mm:02d} 继续。", mail=True)
+        mark(conn, None, "alert", mok, mnote)
+        db.event("warn", "reading", f"当天未发出，告警邮件：{'成功' if mok else mnote}")
+        return {"action": "alert", "ok": mok, "note": mnote}
+    last = _last_attempt(conn)
+    if last is not None and (now - last.astimezone(TZ)) < timedelta(minutes=10):
+        return {"action": "idle", "ok": True, "note": "距上次尝试不足 10 分钟"}
+    ok, note, art = await try_send(conn)
+    return {"action": "send", "ok": ok, "note": note, "title": (art or {}).get("title", "")}
 
 
 def _brief(art: dict | None) -> dict | None:
@@ -428,18 +311,18 @@ def _main() -> None:
     import argparse
     import json
 
-    parser = argparse.ArgumentParser(description="读报：预览 / 立即发送 / 按 URL 发送 / 定时器一轮")
+    parser = argparse.ArgumentParser(description="读报：预览 / 立即发送 / 按 URL 发送 / 手动跑一轮")
     parser.add_argument("--preview", action="store_true", help="只挑不写，打印候选")
     parser.add_argument("--send", action="store_true", help="立即发一篇（manual）")
     parser.add_argument("--url", help="按链接发送")
-    parser.add_argument("--once", action="store_true", help="跑一轮调度判断（timer 用）")
+    parser.add_argument("--once", action="store_true", help="手动跑一轮定时判断（不经调度表）")
     args = parser.parse_args()
 
     async def run() -> dict:
-        if args.once:
-            return await tick()
         conn = db.connect()
         try:
+            if args.once:
+                return await job(conn)
             if args.preview:
                 art = await preview(conn)
                 return {"ok": bool(art), "article": _brief(art),

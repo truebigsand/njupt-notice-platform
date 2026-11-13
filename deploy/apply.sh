@@ -53,7 +53,7 @@ fi
 
 # 三个 deployment 并行等：串行的话每个都要等满一轮，加起来多花两分钟
 pids=()
-for d in web worker notifier; do
+for d in web worker; do
   "$K" kubectl -n njupt rollout status "deploy/njupt-$d" --timeout=180s &
   pids+=($!)
 done

@@ -1,19 +1,19 @@
-"""事项推送：到期提醒、小时合并、每日摘要、过期清理、健康检查。
+"""事项推送：到期提醒、小时合并、每日摘要、过期清理。
 
-每 120 秒走一遍 scheduler。通道能力在 njupt.notify，这里只管「什么时候推、推什么」。
+什么时候轮到这些函数由 njupt.schedule 决定；函数体里保留的是**业务窗口**
+（21:00 之后才发摘要、55 分钟内不重复合并、同一档到期提醒只发一次），
+两者不是一回事：一个是调度，一个是「这一轮该不该发」。
 """
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime
-from zoneinfo import ZoneInfo
 
-from njupt import config, db
+from njupt import db
 from njupt.config import CFG
-from njupt.notify import alert, notify
+from njupt.notify import notify
 
-TZ = ZoneInfo("Asia/Shanghai")
+from .reading_render import TZ
 
 
 def _cfg(name: str, default):
@@ -47,7 +47,11 @@ def _mark(conn, item_id, channel, kind, ok, note="", due_at=None):
         )
 
 
-async def hourly(conn) -> None:
+def _left_text(hours: float) -> str:
+    return f"还有约 {int(hours)} 小时" if hours >= 1 else f"还有约 {int(hours * 60)} 分钟"
+
+
+async def hourly(conn) -> dict:
     """新事项按小时合并成一条私聊推送。"""
     with conn.cursor() as cur:
         cur.execute(
@@ -59,22 +63,19 @@ async def hourly(conn) -> None:
         )
         rows = cur.fetchall()
         if not rows:
-            return
+            return {"action": "idle", "ok": True, "note": "没有待发的新事项"}
         cur.execute("SELECT 1 FROM pushes WHERE kind = 'new' AND sent_at > now() - interval '55 minutes' LIMIT 1")
         if cur.fetchone():
-            return
+            return {"action": "idle", "ok": True, "note": "55 分钟内已合并过"}
     notice = {"kind": "new", "items": [_item(r) for r in rows], "url": BOARD}
     ok, note = await push_qq(notice)
     for r in rows:
         _mark(conn, r["id"], "qq", "new", ok, note)
     print(f"[push] 小时合并 {len(rows)} 条 → {'成功' if ok else '失败: ' + note}", flush=True)
+    return {"action": "send", "ok": ok, "note": note, "count": len(rows)}
 
 
-def _left_text(hours: float) -> str:
-    return f"还有约 {int(hours)} 小时" if hours >= 1 else f"还有约 {int(hours * 60)} 分钟"
-
-
-async def due_reminders(conn) -> None:
+async def due(conn) -> dict:
     """按 72/24/2 小时三档提醒；24 与 2 同时发邮件。"""
     offsets = _cfg("due_offsets_hours", [72, 24, 2])
     mail_offsets = _cfg("mail_due_offsets_hours", [24, 2])
@@ -86,6 +87,8 @@ async def due_reminders(conn) -> None:
         )
         rows = cur.fetchall()
     now = datetime.now(TZ)
+    sent = 0
+    failed = 0
     for it in rows:
         left_h = (it["due_at"].astimezone(TZ) - now).total_seconds() / 3600
         if left_h < 0:
@@ -109,22 +112,26 @@ async def due_reminders(conn) -> None:
         notice = {"kind": "due", "title": left, "items": [_item(it)], "url": f"{BOARD}/item/{it['id']}"}
         ok, note = await push_qq(notice)
         _mark(conn, it["id"], "qq", kind, ok, note, it["due_at"])
+        sent += 1
+        failed += 0 if ok else 1
         if off in mail_offsets:
             mok, mnote = await notify(
                 f"[通知平台] {it['title']} {left}", "", mail=True, kind="notice", notice=notice,
             )
             _mark(conn, it["id"], "mail", kind, mok, mnote, it["due_at"])
+            failed += 0 if mok else 1
         print(f"[due] #{it['id']} {kind}（{left}）→ {'成功' if ok else '失败: ' + note}", flush=True)
+    return {"action": "send" if sent else "idle", "ok": failed == 0, "count": sent}
 
 
-async def digest(conn) -> None:
-    """每日摘要：当天新抽出的事项 + 其余动态。"""
+async def digest(conn) -> dict:
+    """每日摘要：当天新抽出的事项 + 其余动态。到点之前什么都不做。"""
     at = _cfg("digest_at", "21:00")
     now = datetime.now(TZ)
     hh, mm = (int(x) for x in at.split(":"))
     today = now.date()
     if (now.hour, now.minute) < (hh, mm):
-        return
+        return {"action": "idle", "ok": True, "note": f"未到 {at}"}
     with conn.cursor() as cur:
         # 成功过就不再发；失败过的 20 分钟内不重试，避免每轮都打一遍推送通道
         cur.execute(
@@ -133,7 +140,7 @@ async def digest(conn) -> None:
             (today,),
         )
         if cur.fetchone():
-            return
+            return {"action": "idle", "ok": True, "note": "今天已发或刚失败过"}
         cur.execute(
             """SELECT id, title, topic, due_at, group_name, group_id, detail
                FROM items WHERE status = 'new' AND created_at::date = %s
@@ -149,12 +156,8 @@ async def digest(conn) -> None:
         )
         gap_rows = cur.fetchall()
     if not items and not notes and not gap_rows:
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO events (level, source, message) VALUES ('info','digest',%s)",
-                (f"{today} 无新事项与动态，不发送摘要",),
-            )
-        return
+        db.log(conn, "info", "digest", f"{today} 无新事项与动态，不发送摘要")
+        return {"action": "idle", "ok": True, "note": "今天没有内容"}
     notice = {
         "kind": "digest",
         "title": today.strftime("%m-%d"),
@@ -170,12 +173,20 @@ async def digest(conn) -> None:
             (ok, note),
         )
     print(f"[digest] {len(items)} 事项 / {len(notes)} 动态 → {'成功' if ok else '失败: ' + note}", flush=True)
+    return {"action": "send", "ok": ok, "note": note, "count": len(items)}
 
 
-async def expire(conn) -> None:
+async def expire(conn) -> dict:
+    """过期标记 + 任务超时回收 + 保留期清理。停用群的事项不动：可见性由视图给定。"""
+    changed = 0
     with conn.cursor() as cur:
-        cur.execute("UPDATE items SET status = 'expired', updated_at = now() WHERE status = 'new' AND due_at < now()")
+        cur.execute(
+            """UPDATE items SET status = 'expired', updated_at = now()
+               WHERE status = 'new' AND due_at < now()
+                 AND id IN (SELECT id FROM items_visible)"""
+        )
         if cur.rowcount:
+            changed = cur.rowcount
             print(f"[expire] {cur.rowcount} 条已过期", flush=True)
         # 采集端或 worker 没接住的任务，超时判失败；已开始的看 started_at，没开始的看 created_at
         cur.execute(
@@ -199,58 +210,4 @@ async def expire(conn) -> None:
         cur.execute("DELETE FROM events WHERE ts < now() - interval '90 days'")
         if cur.rowcount:
             print(f"[expire] 清理 {cur.rowcount} 条过期事件", flush=True)
-
-
-async def check_collector(conn) -> None:
-    """采集端心跳停止或长时间连不上 QQ 时告警。"""
-    with conn.cursor() as cur:
-        cur.execute("SELECT * FROM heartbeats WHERE id = 1")
-        beat = cur.fetchone()
-    if not beat:
-        return
-    now = datetime.now(TZ)
-    silent = (now - beat["last_seen_at"].astimezone(TZ)).total_seconds() / 60
-    if silent > 10:
-        await alert(
-            conn, "collector-silent", "[通知平台] 采集端已停止上报",
-            f"采集端最后一次心跳是 {beat['last_seen_at'].astimezone(TZ):%Y-%m-%d %H:%M}，距今 {int(silent)} 分钟。\n"
-            f"检查笔记本上的采集进程与 {BOARD} 。运行状态在控制台的监测页。",
-        )
-        return
-    if beat["disconnected_since"]:
-        down = (now - beat["disconnected_since"].astimezone(TZ)).total_seconds() / 60
-        if down > 30:
-            await alert(
-                conn, "collector-offline", "[通知平台] 采集端未连上 QQ",
-                f"采集端已连续 {int(down)} 分钟未连上 QQ 客户端，期间群消息不会被采集。\n"
-                f"检查本机的 LLBot 与 QQ 是否在运行。运行状态在控制台的监测页。",
-            )
-
-
-async def check_push(conn) -> None:
-    """推送出口连不上时告警：QQ 转发或邮件整条链路挂了不会自己说出来。"""
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT count(*) AS n, count(*) FILTER (WHERE NOT ok) AS bad
-               FROM pushes WHERE sent_at > now() - interval '1 hour'"""
-        )
-        row = cur.fetchone()
-    if not row or not row["n"] or row["bad"] < 2 or row["bad"] < row["n"]:
-        return
-    await alert(
-        conn, "push-failing", "[通知平台] 通知发不出去",
-        f"最近一小时 {row['n']} 次推送全部失败（QQ 或邮件）。\n"
-        "检查笔记本到 node-a 的 3001 转发是否还在，以及邮件的 SMTP 配置。",
-    )
-
-
-async def scheduler(conn) -> None:
-    """走一遍：心跳、采集端检查、过期处理、到期提醒、小时合并、每日摘要。"""
-    await asyncio.to_thread(config.reload_settings)  # 控制台改过的值本轮生效
-    db.beat(conn, 2, "通知调度", None, True)
-    await check_collector(conn)
-    await check_push(conn)
-    await expire(conn)
-    await due_reminders(conn)
-    await hourly(conn)
-    await digest(conn)
+    return {"action": "expire", "ok": True, "count": changed}

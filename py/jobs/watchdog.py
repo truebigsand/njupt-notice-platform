@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import socket
 import sys
 import time
@@ -34,9 +35,11 @@ TARGETS = [
     {"name": "NJUPT数据库主库端口", "kind": "tcp", "host": "192.0.2.20", "port": 5432},
     {"name": "NJUPT数据库从库端口", "kind": "tcp", "host": "192.0.2.10", "port": 5432},
     {
-        "name": "通知调度心跳", "kind": "pg",
+        "name": "定时任务心跳", "kind": "pg",
         "host": "192.0.2.20", "port": 5432, "user": "njupt_app", "db": "njupt",
-        "sql": "select case when last_seen_at > now() - interval '6 minutes' then 'fresh' else 'stale' end from heartbeats where id = 2",
+        # 阈值取心跳行自报的 stale_after_sec：改周期只改数据，不改这里
+        "sql": ("select case when last_seen_at > now() - make_interval(secs => stale_after_sec) "
+                "then 'fresh' else 'stale' end from heartbeats where component = 'runner'"),
         "expect": "fresh",
     },
 ]
@@ -145,6 +148,12 @@ def run_once() -> int:
     print(f"告警 {len(alerts)} 条 → 邮件{'成功' if ok else '失败: ' + note}")
     print(body)
     return 0 if ok else 1
+
+
+async def job(_conn) -> dict:
+    """包成调度作业。探活是同步实现且自己开连接，扔到线程里跑，不占调用方那条连接。"""
+    code = await asyncio.to_thread(run_once)
+    return {"action": "probe", "ok": code == 0}
 
 
 def show() -> int:

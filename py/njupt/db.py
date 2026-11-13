@@ -11,6 +11,16 @@ from .config import DB_DSN
 
 JOB_CHANNEL = "njupt_job"
 
+# 组件名是稳定标识：进程按名字上报心跳，判活读 heartbeats 里该行自报的阈值。
+# 这里只放显示名，新增组件要同时在 heartbeats 里有一行（见 migration）。
+COMPONENTS = {
+    "collector": "采集端",
+    "runner": "定时任务",
+    "worker": "任务 worker",
+    "reading": "读报",
+    "monitor": "自检",
+}
+
 
 def connect() -> psycopg.Connection:
     return psycopg.connect(
@@ -33,28 +43,30 @@ def connect() -> psycopg.Connection:
     )
 
 
-def beat(conn, hid: int, source: str, bot_uin=None, connected: bool = False, note: str = "") -> None:
-    """心跳：同一 id 一行，控制台直接读表就能看出谁在跑。
+def beat(conn, component: str, bot_uin=None, connected: bool = True, note: str = "") -> None:
+    """心跳：一个组件一行，按名字上报，id 只是在表里排顺序。
 
     connected=False 时记下从什么时候开始断的，恢复后清空——断线时长要靠它算。
     """
     with conn.cursor() as cur:
         cur.execute(
-            """INSERT INTO heartbeats (id, source, last_seen_at, bot_uin, connected, note, disconnected_since)
-               VALUES (%s,%s,now(),%s,%s,%s,CASE WHEN %s THEN NULL ELSE now() END)
-               ON CONFLICT (id) DO UPDATE
-                 SET source = EXCLUDED.source, last_seen_at = now(), bot_uin = EXCLUDED.bot_uin,
+            """INSERT INTO heartbeats
+                  (id, component, source, last_seen_at, bot_uin, connected, note, disconnected_since)
+               VALUES (COALESCE((SELECT max(id) + 1 FROM heartbeats), 1), %s, %s, now(), %s, %s, %s,
+                       CASE WHEN %s THEN NULL ELSE now() END)
+               ON CONFLICT (component) DO UPDATE
+                 SET last_seen_at = now(), bot_uin = EXCLUDED.bot_uin,
                      connected = EXCLUDED.connected, note = EXCLUDED.note,
                      disconnected_since = CASE WHEN EXCLUDED.connected THEN NULL
                                                ELSE COALESCE(heartbeats.disconnected_since, now()) END""",
-            (hid, source, bot_uin, connected, note, connected),
+            (component, COMPONENTS.get(component, component), bot_uin, connected, note, connected),
         )
 
 
 def touch_message(conn) -> None:
     """采集端每收到一条消息就更新一次，控制台据此判断链路是否还有流量。"""
     with conn.cursor() as cur:
-        cur.execute("UPDATE heartbeats SET last_message_at = now() WHERE id = 1")
+        cur.execute("UPDATE heartbeats SET last_message_at = now() WHERE component = 'collector'")
 
 
 def log(conn, level: str, source: str, message: str) -> None:

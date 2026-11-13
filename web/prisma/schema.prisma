@@ -136,6 +136,23 @@ model heartbeats {
   note               String    @default("")
   source             String    @default("")
   disconnected_since DateTime? @db.Timestamptz(6)
+  /// 稳定标识：进程按名字上报心跳，不认 id 数字
+  component          String    @unique
+  /// 超过这么多秒没有心跳即判失效；阈值由数据给，页面与探活共用
+  stale_after_sec    Int       @default(900)
+  /// daemon = 常驻进程，scheduled = 定时任务
+  component_kind     String    @default("scheduled")
+}
+
+model schedules {
+  name             String    @id
+  cron             String
+  deadline_sec     Int       @default(240)
+  enabled          Boolean   @default(true)
+  last_started_at  DateTime? @db.Timestamptz(6)
+  last_finished_at DateTime? @db.Timestamptz(6)
+  last_ok          Boolean?
+  note             String    @default("")
 }
 
 model item_files {
