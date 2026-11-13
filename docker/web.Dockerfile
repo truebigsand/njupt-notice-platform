@@ -9,9 +9,12 @@ COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 
 FROM deps AS build
+# 查询引擎从 binaries.prisma.sh 下，构建机连不上这个域名，走国内镜像；
+# 换回官方源就带 --build-arg PRISMA_ENGINES_MIRROR= 构建
+ARG PRISMA_ENGINES_MIRROR=https://registry.npmmirror.com/-/binary/prisma
 COPY web/ ./
 RUN --mount=type=cache,target=/src/.next/cache \
-    ./node_modules/.bin/prisma generate && npm run build
+    PRISMA_ENGINES_MIRROR=$PRISMA_ENGINES_MIRROR ./node_modules/.bin/prisma generate && npm run build
 
 FROM node:24-bookworm-slim AS runtime
 RUN apt-get update \
