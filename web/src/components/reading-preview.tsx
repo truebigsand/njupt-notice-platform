@@ -5,6 +5,9 @@ import { useState, useTransition } from "react"
 import { previewReading } from "@/app/console/reading/actions"
 import { Button } from "@/components/ui/button"
 
+type SummaryPart = { intro?: string; detail?: string; comment?: string }
+type Summary = { en?: SummaryPart; zh?: SummaryPart } | null
+
 type PreviewResult = {
   ok: boolean
   note?: string
@@ -15,6 +18,7 @@ type PreviewResult = {
   subject?: string
   published?: string
   body?: string
+  summary?: Summary
 }
 
 type JobResult = {
@@ -22,6 +26,7 @@ type JobResult = {
   note?: string
   article?: Record<string, unknown> | null
   body?: string
+  summary?: Summary
 }
 
 function toPreview(raw: JobResult, state: string): PreviewResult {
@@ -38,6 +43,7 @@ function toPreview(raw: JobResult, state: string): PreviewResult {
     subject: String(article.subject ?? ""),
     published: String(article.published_at ?? ""),
     body: String(raw.body ?? ""),
+    summary: raw.summary ?? null,
   }
 }
 
@@ -83,7 +89,7 @@ export function ReadingPreview() {
         <Button type="button" variant="outline" onClick={run} disabled={pending}>
           {pending ? "抓取中…" : "预览候选"}
         </Button>
-        <span className="text-xs text-muted-foreground">只挑不写：不发送、不落库、不记事件</span>
+        <span className="text-xs text-muted-foreground">只挑不写：不发送、不落库；摘要是现算的，不入库</span>
       </div>
 
       {result && !result.ok ? <p className="text-sm text-destructive">{result.note}</p> : null}
@@ -101,6 +107,27 @@ export function ReadingPreview() {
               <span>邮件主题：{result.subject}</span>
             </div>
           </div>
+          {result.summary ? (
+            <div className="space-y-3 rounded-md border bg-background p-3 text-sm leading-relaxed">
+              {[
+                { key: "en", head: "English summary" },
+                { key: "zh", head: "中文摘要" },
+              ].map(({ key, head }) => {
+                const part = result.summary?.[key as "en" | "zh"]
+                if (!part) return null
+                return (
+                  <div key={key} className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">{head}</div>
+                    {[part.intro, part.detail, part.comment].filter(Boolean).map((line, index) => (
+                      <p key={index}>{line}</p>
+                    ))}
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">这次没有生成摘要（模型调用失败时照常发正文）。</p>
+          )}
           <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background p-3 font-sans text-sm leading-relaxed">
             {result.body || "（这篇没有取到正文）"}
           </pre>

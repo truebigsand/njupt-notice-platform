@@ -35,8 +35,9 @@ async def _run(kind: str, arg: str) -> dict:
     try:
         if kind == "reading.preview":
             art = await reading.preview(conn)
+            summary = await reading.preview_summary(art) if art else None
             return {"ok": bool(art), "article": reading._brief(art),
-                    "body": (art or {}).get("body", "")[:2400]}
+                    "body": (art or {}).get("body", "")[:2400], "summary": summary}
         if kind == "reading.send":
             ok, note, art = await reading.try_send(conn, kind="manual")
             return {"ok": ok, "note": note, "article": reading._brief(art)}

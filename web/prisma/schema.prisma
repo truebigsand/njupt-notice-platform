@@ -67,6 +67,10 @@ model articles {
   words          Int              @default(0)
   body           String           @default("")
   image_url      String           @default("")
+  /// AI 摘要：{intro, detail, comment}，中英各一份
+  summary_en     Json?
+  summary_zh     Json?
+  summary_at     DateTime?        @db.Timestamptz(6)
   first_seen_at  DateTime         @default(now()) @db.Timestamptz(6)
   reading_pushes sends[]
 }

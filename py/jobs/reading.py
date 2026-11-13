@@ -19,11 +19,13 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
+from psycopg.types.json import Jsonb
 
 from njupt import db
 from njupt.config import CFG
 from njupt.notify import notify
 
+from . import reading_ai
 from .reading_parse import (BASE, MIN_WORDS, _SEP_RE, _extract, _text, _words,  # noqa: F401
                             norm_url)
 
@@ -158,14 +160,40 @@ def _http_url(value: str) -> str:
     return v if re.match(r"^https?://", v, re.I) else ""
 
 
-def render(art: dict) -> tuple[str, str]:
-    """返回 (纯文本, HTML)。"""
+def _summary_text(summary: dict | None) -> str:
+    if not summary:
+        return ""
+    parts: list[str] = []
+    for lang, head in (("en", "【English summary】"), ("zh", "【中文摘要】")):
+        part = summary.get(lang) or {}
+        lines = [part.get(key, "") for key in ("intro", "detail", "comment") if part.get(key)]
+        if lines:
+            parts += [head, *lines, ""]
+    return "\n".join(parts) + ("\n" if parts else "")
+
+
+def _summary_html(summary: dict | None) -> str:
+    if not summary:
+        return ""
+    out: list[str] = []
+    for lang, head in (("en", "English summary"), ("zh", "中文摘要")):
+        part = summary.get(lang) or {}
+        lines = [part.get(key, "") for key in ("intro", "detail", "comment") if part.get(key)]
+        if not lines:
+            continue
+        out.append(f"<h3>{head}</h3>")
+        out += [f"<p>{html_mod.escape(line)}</p>" for line in lines]
+    return "".join(out)
+
+
+def render(art: dict, summary: dict | None = None) -> tuple[str, str]:
+    """返回 (纯文本, HTML)。摘要放在正文之前。"""
     link = _http_url(art["url"])
-    text = f"{art['title']}\n\n{art['body']}\n\n原文：{link}\n"
+    text = f"{art['title']}\n\n{_summary_text(summary)}{art['body']}\n\n原文：{link}\n"
     image = _http_url(art.get("image_url") or "")
     img = f'<p><img src="{html_mod.escape(image, quote=True)}" alt="" style="max-width:100%"></p>' if image else ""
     paras = "".join(f"<p>{html_mod.escape(p)}</p>" for p in art["body"].split("\n\n") if p.strip())
-    html = (f'<h2>{html_mod.escape(art["title"])}</h2>{img}{paras}'
+    html = (f'<h2>{html_mod.escape(art["title"])}</h2>{img}{_summary_html(summary)}{paras}'
             f'<p><a href="{html_mod.escape(link, quote=True)}">原文链接</a></p>')
     return text, html
 
@@ -190,9 +218,41 @@ def mark(conn, reading_id, kind: str, ok: bool, note: str = "") -> None:
                     (reading_id, kind, ok, note[:500]))
 
 
+async def ensure_summary(conn, reading_id: int, art: dict) -> dict | None:
+    """同一篇只算一次；生成失败不阻断发送，留一条事件方便事后查。"""
+    with conn.cursor() as cur:
+        cur.execute("SELECT summary_en, summary_zh FROM articles WHERE id = %s", (reading_id,))
+        row = cur.fetchone()
+    if row and row["summary_en"] and row["summary_zh"]:
+        return {"en": row["summary_en"], "zh": row["summary_zh"]}
+    try:
+        summary, usage = await reading_ai.summarize(art)
+    except Exception as e:
+        db.event("warn", "reading", f"摘要生成失败 {type(e).__name__}: {e}")
+        return None
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE articles SET summary_en = %s, summary_zh = %s, summary_at = now() WHERE id = %s",
+            (Jsonb(summary["en"]), Jsonb(summary["zh"]), reading_id),
+        )
+    reading_ai.record_usage(conn, usage, reading_ai._cfg()["model"])
+    return summary
+
+
+async def preview_summary(art: dict) -> dict | None:
+    """预览用：不写库、不记用量，只把将要随邮件发出的摘要算出来。"""
+    try:
+        summary, _ = await reading_ai.summarize(art)
+        return summary
+    except Exception as e:
+        db.event("warn", "reading", f"预览摘要失败 {type(e).__name__}: {e}")
+        return None
+
+
 async def send_one(conn, art: dict, kind: str = "daily") -> tuple[bool, str]:
     rid = save_reading(conn, art)
-    text, html = render(art)
+    summary = await ensure_summary(conn, rid, art)
+    text, html = render(art, summary)
     ok, note = await notify(subject_of(art), text, html=html, mail=True, kind="reading")
     mark(conn, rid, kind, ok, note)
     db.event("info" if ok else "error", "reading",
