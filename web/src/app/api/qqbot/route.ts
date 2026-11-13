@@ -2,15 +2,19 @@
 
 import { NextResponse } from "next/server"
 
-import { ready, saveLocal, section } from "@/lib/config"
+import { saveLocal } from "@/lib/config"
 import { db } from "@/lib/db"
 import { replyBot } from "@/lib/qqbot"
 import { signSecret, verifySecret } from "@/lib/qqsign"
 
 type Payload = { op?: number; t?: string; d?: Record<string, unknown> }
 
-function field(name: string): string {
-  return String(section("channels")[name] ?? "").trim()
+/** 直接读表，不走进程内那层配置缓存：这个端点很少被打到，但每一次都必须是库里最新的值。 */
+async function botConfig(): Promise<Record<string, string>> {
+  const rows = await db.settings.findMany({
+    where: { key: { in: ["channels.qqbot_appid", "channels.qqbot_app_secret", "channels.qqbot_openid"] } },
+  })
+  return Object.fromEntries(rows.map((row) => [row.key.replace("channels.", ""), row.value.trim()]))
 }
 
 export async function POST(request: Request) {
@@ -22,9 +26,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "请求体不是 JSON" }, { status: 400 })
   }
 
-  // 这个端点只在配置回调、收消息时被打到，直接读最新值，别用进程里那份可能还没刷新的缓存
-  await ready(true)
-  const secret = field("qqbot_app_secret")
+  const conf = await botConfig()
+  const secret = conf.qqbot_app_secret ?? ""
   if (!secret) {
     console.warn(`[qqbot] 收到 op=${payload.op ?? "?"} 回调，但还没有 AppSecret`)
     return NextResponse.json({ message: "未配置机器人密钥" }, { status: 503 })
@@ -39,7 +42,7 @@ export async function POST(request: Request) {
 
   const sig = request.headers.get("x-signature-ed25519") ?? ""
   const ts = request.headers.get("x-signature-timestamp") ?? ""
-  const appid = field("qqbot_appid")
+  const appid = conf.qqbot_appid ?? ""
   const got = request.headers.get("x-bot-appid") ?? ""
   if (!sig || !ts || (appid && got && got !== appid) || !verifySecret(secret, ts + raw, sig)) {
     console.warn(`[qqbot] 回调验签未通过 t=${payload.t ?? "?"} 有签名=${Boolean(sig)} 有时戳=${Boolean(ts)} appid=${got || "-"}`)
@@ -50,7 +53,7 @@ export async function POST(request: Request) {
     const d = (payload.d ?? {}) as { author?: { user_openid?: string }; id?: string }
     const openid = String(d.author?.user_openid ?? "")
     if (openid) {
-      if (openid !== field("qqbot_openid")) await saveLocal({ "channels.qqbot_openid": openid })
+      if (openid !== (conf.qqbot_openid ?? "")) await saveLocal({ "channels.qqbot_openid": openid })
       if (d.id) await replyBot(openid, String(d.id), "已绑定提醒接收，之后的事项提醒会发到这里。")
     }
   } else if (payload.t === "C2C_MSG_REJECT" || payload.t === "C2C_MSG_RECEIVE") {

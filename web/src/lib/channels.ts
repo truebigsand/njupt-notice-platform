@@ -32,7 +32,7 @@ function notSent(note: string): boolean {
 
 /** 给一个 QQ 号发私聊。默认走官方机器人主动消息，qq_transport=onebot 时走 OneBot v11 WS。 */
 export async function sendQQ(text: string, uin?: number | string): Promise<Result> {
-  await ready()
+  await ready(true) // 通道与凭据随时可能在控制台改掉，发送前重读一遍，别用进程里那份旧值
   const c = channels()
   const mode = String(c.qq_transport ?? "bot").trim().toLowerCase()
   if (mode !== "onebot" && botReady()) {
