@@ -25,7 +25,9 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
   const tests = await db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 8 })
   const labelOf = (id: string) => {
     const item = items.find((entry) => entry.id === id)
-    return item ? `${DEFS[item.type].label} · ${item.name}` : id
+    if (item) return `${DEFS[item.type].label} · ${item.name}`
+    // 列表化之前的记录里存的是族名
+    return { qq: "QQ", mail: "邮件" }[id] ?? id
   }
 
   return (

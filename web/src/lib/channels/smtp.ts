@@ -42,17 +42,29 @@ export async function send(
       greetingTimeout: TIMEOUT,
       socketTimeout: TIMEOUT,
     })
-    const timer = setTimeout(() => transport.close(), CAP)
+    // 对端不可达时 nodemailer 会把解析出的多个地址逐个重试，close() 也拦不住，
+    // 这里自己掐总时长；掐断后迟到的失败要吞掉，否则会变成未处理的 rejection。
+    const send = transport.sendMail({
+      from: { name, address: user },
+      to,
+      subject: msg.subject,
+      text: msg.text,
+      html: msg.html || undefined,
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("发送超时")), CAP)
+    })
     try {
-      await transport.sendMail({
-        from: { name, address: user },
-        to,
-        subject: msg.subject,
-        text: msg.text,
-        html: msg.html || undefined,
-      })
+      await Promise.race([send, deadline])
     } finally {
       clearTimeout(timer)
+      void send.catch(() => {})
+      try {
+        transport.close()
+      } catch {
+        // 还没连上时关不掉，忽略
+      }
     }
     return [true, `ok · ${name} <${user}> → ${to}`]
   } catch (err) {
