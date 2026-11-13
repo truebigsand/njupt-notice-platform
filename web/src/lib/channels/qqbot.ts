@@ -4,6 +4,7 @@
  * 也不带 is_wakeup（互动召回，30 天内只有 4 个周期各 1 条，误用会得 40034122）。
  */
 
+import { type Envelope, markdown as renderMarkdown, plain } from "./notice"
 import type { Item } from "./store"
 import { ready } from "./types"
 
@@ -13,8 +14,6 @@ const MAX_CHARS = 1000
 const MAX_PARTS = 5
 
 type Result = [ok: boolean, note: string]
-
-export type Outgoing = { text: string; markdown?: string; button?: { label: string; url: string } }
 
 /** 平台拒收富文本的错误码。只对这几种退回纯文本，超长/限频之类的直接报失败。 */
 const MD_REJECTED = new Set(["40034008", "40034011", "40034024", "40034124", "40034127"])
@@ -117,7 +116,7 @@ function splitMarkdown(body: string): string[] {
 }
 
 /** 内嵌键盘：只放一行「跳转」按钮，老客户端给一句提示。 */
-function keyboard(button?: Outgoing["button"]) {
+function keyboard(button?: { label: string; url: string }) {
   if (!button?.url) return undefined
   const label = button.label.slice(0, 10)
   return {
@@ -137,7 +136,7 @@ function keyboard(button?: Outgoing["button"]) {
   }
 }
 
-async function postParts(item: Item, body: string, button: Outgoing["button"], markdown: boolean): Promise<Result> {
+async function postParts(item: Item, body: string, button: { label: string; url: string } | undefined, markdown: boolean): Promise<Result> {
   const parts = markdown ? splitMarkdown(body) : split(body)
   let last = ""
   try {
@@ -155,19 +154,21 @@ async function postParts(item: Item, body: string, button: Outgoing["button"], m
   }
 }
 
-/** 主动消息推给绑定用户；有富文本时优先发 Markdown，平台拒收则退回纯文本。 */
-export async function send(item: Item, msg: Outgoing): Promise<Result> {
+/** 主动消息推给绑定用户：富文本优先，平台拒收则退回纯文本；跳转做成按钮。 */
+export async function send(item: Item, env: Envelope): Promise<Result> {
   if (!ready(item.type, item.config)) return [false, "机器人 AppID / AppSecret / openid 未配置齐全"]
-  const markdown = msg.markdown ?? ""
-  if ((item.config.format || "markdown") === "markdown" && markdown) {
-    const [ok, note] = await postParts(item, markdown, msg.button, true)
+  const body = renderMarkdown(env.notice)
+  const url = env.notice.url
+  const button = url ? { label: env.notice.kind === "due" ? "打开事项" : "打开看板", url } : undefined
+  if ((item.config.format || "markdown") === "markdown" && body.trim()) {
+    const [ok, note] = await postParts(item, body, button, true)
     if (ok) return [true, `md ${note}`]
     const code = /qqbot (\d+)/.exec(note)?.[1] ?? ""
     if (!MD_REJECTED.has(code)) return [false, note]
-    const [ok2, note2] = await postParts(item, msg.text, undefined, false)
+    const [ok2, note2] = await postParts(item, plain(env.notice), undefined, false)
     return ok2 ? [true, `纯文本回退(${code}) ${note2}`] : [false, note2]
   }
-  const [ok, note] = await postParts(item, msg.text, undefined, false)
+  const [ok, note] = await postParts(item, plain(env.notice), undefined, false)
   return ok ? [true, `bot ${note}`] : [false, note]
 }
 

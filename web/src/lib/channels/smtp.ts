@@ -2,6 +2,7 @@
 
 import nodemailer from "nodemailer"
 
+import { type Envelope, html as renderHtml, plain, subjectOf } from "./notice"
 import type { Item } from "./store"
 import { ready } from "./types"
 
@@ -16,10 +17,7 @@ function nameFor(item: Item, kind: string): string {
   return c[`from_name_${kind}`] || c.from_name || "NJUPT 控制台"
 }
 
-export async function send(
-  item: Item,
-  msg: { subject: string; text: string; html?: string; kind?: string },
-): Promise<Result> {
+export async function send(item: Item, env: Envelope): Promise<Result> {
   if (!ready(item.type, item.config)) return [false, "邮件通道未配置"]
 
   const c = item.config
@@ -29,7 +27,7 @@ export async function send(
   const to = c.to || user
   const port = Number(c.port || 587)
   const secure = ["1", "true", "yes", "on"].includes((c.ssl ?? "").toLowerCase())
-  const name = nameFor(item, msg.kind ?? "console")
+  const name = nameFor(item, env.kind)
 
   try {
     const transport = nodemailer.createTransport({
@@ -47,9 +45,9 @@ export async function send(
     const send = transport.sendMail({
       from: { name, address: user },
       to,
-      subject: msg.subject,
-      text: msg.text,
-      html: msg.html || undefined,
+      subject: subjectOf(env.notice, env.notice.subject ?? "通知"),
+      text: plain(env.notice),
+      html: renderHtml(env.notice) || undefined,
     })
     let timer: ReturnType<typeof setTimeout> | undefined
     const deadline = new Promise<never>((_, reject) => {

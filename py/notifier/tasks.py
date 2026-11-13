@@ -23,52 +23,19 @@ def _cfg(name: str, default):
 BOARD = _cfg("board_url", "") or "http://njupt-web-internal:8100"
 
 
-async def push_qq(text: str, markdown: str = "", button: dict | None = None) -> tuple[bool, str]:
-    return await notify("通知平台", text, qq=True, kind="notice",
-                        uin=_cfg("push_target_uin", None),
-                        markdown=markdown, button=button)
+async def push_qq(notice: dict) -> tuple[bool, str]:
+    """把结构化内容交给通道：渲染（纯文本 / Markdown / HTML）由各通道自己决定。"""
+    return await notify("通知平台", "", qq=True, kind="notice",
+                        uin=_cfg("push_target_uin", None), notice=notice)
 
 
-def _button(label: str, url: str) -> dict:
-    return {"label": label, "url": url}
-
-
-def _line(it) -> str:
-    due = ""
-    if it["due_at"]:
-        d = it["due_at"].astimezone(TZ)
-        due = f"\n   截止 {d.strftime('%m-%d %H:%M')}"
-        left = d - datetime.now(TZ)
-        if left.total_seconds() > 0:
-            due += f"（还剩 {int(left.total_seconds() // 3600)} 小时）"
-        else:
-            due += "（已过期）"
-    return f"· {it['title']}{due}\n   {it['group_name'] or it['group_id']}\n   {BOARD}/item/{it['id']}"
-
-
-def _due(it) -> str:
-    """列表里的一项：加粗标题，后面跟截止与群名。"""
-    head = f"**{it['title']}**"
-    meta = []
-    if it["due_at"]:
-        meta.append(f"截止 {it['due_at'].astimezone(TZ).strftime('%m-%d %H:%M')}")
-    meta.append(str(it["group_name"] or it["group_id"]))
-    return f"- {head} — {' · '.join(meta)}"
-
-
-def _md_item(it, left: str) -> str:
-    """单条到期提醒的富文本正文。链接交给消息按钮，正文里不再重复一遍。"""
-    meta = []
-    if it["due_at"]:
-        meta.append(f"截止 {it['due_at'].astimezone(TZ).strftime('%m-%d %H:%M')}")
-    meta.append(str(it["group_name"] or it["group_id"]))
-    return "\n".join([
-        f"## ⏰ {left}",
-        "",
-        f"**{it['title']}**",
-        "",
-        " · ".join(meta),
-    ])
+def _item(it) -> dict:
+    return {
+        "id": it["id"],
+        "title": it["title"],
+        "due": it["due_at"].isoformat() if it["due_at"] else None,
+        "group": it["group_name"] or str(it["group_id"]),
+    }
 
 
 def _mark(conn, item_id, channel, kind, ok, note="", due_at=None):
@@ -96,9 +63,8 @@ async def hourly(conn) -> None:
         cur.execute("SELECT 1 FROM pushes WHERE kind = 'new' AND sent_at > now() - interval '55 minutes' LIMIT 1")
         if cur.fetchone():
             return
-    text = f"📌 通知平台 · {len(rows)} 条新事项\n\n" + "\n\n".join(_line(r) for r in rows)
-    markdown = f"## 📌 {len(rows)} 条新事项\n\n" + "\n".join(_due(r) for r in rows)
-    ok, note = await push_qq(text, markdown, _button("打开看板", BOARD))
+    notice = {"kind": "new", "items": [_item(r) for r in rows], "url": BOARD}
+    ok, note = await push_qq(notice)
     for r in rows:
         _mark(conn, r["id"], "qq", "new", ok, note)
     print(f"[push] 小时合并 {len(rows)} 条 → {'成功' if ok else '失败: ' + note}", flush=True)
@@ -140,17 +106,12 @@ async def due_reminders(conn) -> None:
             if cur.fetchone():
                 continue
         left = _left_text(left_h)
-        ok, note = await push_qq(
-            f"⏰ {left}\n\n" + _line(it),
-            _md_item(it, left),
-            _button("打开事项", f"{BOARD}/item/{it['id']}"),
-        )
+        notice = {"kind": "due", "title": left, "items": [_item(it)], "url": f"{BOARD}/item/{it['id']}"}
+        ok, note = await push_qq(notice)
         _mark(conn, it["id"], "qq", kind, ok, note, it["due_at"])
         if off in mail_offsets:
             mok, mnote = await notify(
-                f"[通知平台] {it['title']} {left}",
-                _line(it).replace("\n   ", "\n"),
-                mail=True, kind="notice",
+                f"[通知平台] {it['title']} {left}", "", mail=True, kind="notice", notice=notice,
             )
             _mark(conn, it["id"], "mail", kind, mok, mnote, it["due_at"])
         print(f"[due] #{it['id']} {kind}（{left}）→ {'成功' if ok else '失败: ' + note}", flush=True)
@@ -194,29 +155,15 @@ async def digest(conn) -> None:
                 (f"{today} 无新事项与动态，不发送摘要",),
             )
         return
-    parts = [f"📋 通知平台 · {today.strftime('%m-%d')} 摘要", ""]
-    if items:
-        parts.append(f"【事项 {len(items)} 条】")
-        parts += [_line(i) for i in items]
-    if notes:
-        parts.append("")
-        parts.append("【其余动态】")
-        parts += [f"· {n['note']}" for n in notes]
-    if gap_rows:
-        parts.append("")
-        parts.append("【采集缺口】")
-        parts += [f"· 群 {g['group_id']} 缺 {g['n']} 条（QQ 离线期间的消息补不回来）" for g in gap_rows]
-    parts += ["", f"看板 {BOARD}"]
-    md_parts = [f"## 📋 {today.strftime('%m-%d')} 摘要"]
-    if items:
-        md_parts += ["", f"## 事项 {len(items)} 条", ""] + [_due(i) for i in items]
-    if notes:
-        md_parts += ["", "## 其余动态", ""] + [f"- {n['note']}" for n in notes]
-    if gap_rows:
-        md_parts += ["", "## 采集缺口", ""] + [
-            f"- 群 {g['group_id']} 缺 {g['n']} 条（QQ 离线期间的消息补不回来）" for g in gap_rows
-        ]
-    ok, note = await push_qq("\n".join(parts), "\n".join(md_parts), _button("打开看板", BOARD))
+    notice = {
+        "kind": "digest",
+        "title": today.strftime("%m-%d"),
+        "items": [_item(i) for i in items],
+        "notes": [n["note"] for n in notes],
+        "gaps": [f"群 {g['group_id']} 缺 {g['n']} 条（QQ 离线期间的消息补不回来）" for g in gap_rows],
+        "url": BOARD,
+    }
+    ok, note = await push_qq(notice)
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO pushes (item_id, channel, kind, ok, note) VALUES (NULL,'qq','digest',%s,%s)",

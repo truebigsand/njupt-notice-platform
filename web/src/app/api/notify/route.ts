@@ -10,16 +10,8 @@ type Payload = {
   qq?: boolean
   mail?: boolean
   kind?: string
-  markdown?: string
-  button?: { label?: string; url?: string }
-}
-
-/** 按钮只接受 https 地址，label 限 10 字（平台上限），不合格就当没传。 */
-function button(raw: Payload["button"]): { label: string; url: string } | undefined {
-  const url = String(raw?.url ?? "").trim()
-  if (!url.startsWith("https://")) return undefined
-  const label = String(raw?.label ?? "").trim().slice(0, 10) || "打开看板"
-  return { label, url }
+  /** 结构化内容：due / new / digest / test，渲染交给各通道 */
+  notice?: unknown
 }
 
 export async function POST(request: Request) {
@@ -33,8 +25,7 @@ export async function POST(request: Request) {
     qq: Boolean(body.qq),
     mail: Boolean(body.mail),
     kind: String(body.kind ?? "console"),
-    markdown: String(body.markdown ?? ""),
-    button: button(body.button),
+    notice: body.notice,
   })
 
   const channels: Record<string, { ok: boolean; note: string }> = {}

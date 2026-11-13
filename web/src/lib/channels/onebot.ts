@@ -1,5 +1,6 @@
 /** QQ OneBot 通道：一项就是一台协议端（NapCat 等），按 OneBot v11 发私聊。 */
 
+import { type Envelope, plain } from "./notice"
 import type { Item } from "./store"
 import { ready } from "./types"
 
@@ -7,7 +8,7 @@ const TIMEOUT = 25_000
 
 type Result = [ok: boolean, note: string]
 
-export async function send(item: Item, text: string): Promise<Result> {
+export async function send(item: Item, env: Envelope): Promise<Result> {
   if (!ready(item.type, item.config)) return [false, "OneBot 地址或收件 QQ 未配置"]
   const target = Number(item.config.default_uin)
   if (!Number.isFinite(target) || target <= 0) return [false, "收件 QQ 号不是有效号码"]
@@ -48,7 +49,7 @@ export async function send(item: Item, text: string): Promise<Result> {
       socket.send(
         JSON.stringify({
           action: "send_private_msg",
-          params: { user_id: target, message: text },
+          params: { user_id: target, message: plain(env.notice) },
           echo,
         }),
       )

@@ -15,15 +15,21 @@ function back(msg: string): never {
   redirect(`/console/channels?msg=${encodeURIComponent(msg)}`)
 }
 
+function open(id: string, msg: string): never {
+  revalidatePath("/console/channels")
+  redirect(`/console/channels?edit=${encodeURIComponent(id)}&msg=${encodeURIComponent(msg)}`)
+}
+
 export async function addChannel(formData: FormData) {
   await requireUser()
   const type = String(formData.get("type") ?? "") as ChannelType
   const def = defOf(type)
   if (!def) back("未知的通道类型")
   const items = await loadItems()
-  items.push(newItem(type))
+  const item = newItem(type)
+  items.push(item)
   await saveItems(items)
-  back(`已添加 ${def.label}`)
+  open(item.id, `已添加 ${def.label}，补上字段后保存`)
 }
 
 export async function saveChannel(formData: FormData) {
@@ -76,31 +82,19 @@ export async function testChannel(formData: FormData) {
   await requireUser()
   const which = String(formData.get("which") ?? "all")
   const text = String(formData.get("text") ?? "").trim()
-  const rich = formData.get("rich") === "on"
   const stamp = new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })
   const body = text || `NJUPT 控制台 · 通道测试 ${stamp}`
   const items = await loadItems()
   const targets = which === "all" ? items.filter((item) => item.enabled) : items.filter((item) => item.id === which)
   if (!targets.length) back("没有可测的通道")
 
-  // 富文本测试用一份固定的样子：标题层级、加粗与按钮，一眼能看出渲染效果
+  // 测试走和真实提醒同一条渲染链路：各通道自己决定排版与是否带按钮
   const board = String(section("notify").board_url ?? "").trim()
-  const markdown = rich
-    ? ["## 📋 富文本测试", "", `**${body}**`, "", "截止 11-14 20:00 · 通知平台"]
-        .filter((line) => line !== "")
-        .join("\n")
-    : ""
-  const button = rich && board ? { label: "打开看板", url: board } : undefined
+  const notice = { kind: "test" as const, title: body, url: board || undefined }
 
   const parts: string[] = []
   for (const item of targets) {
-    const [ok, note] = await testItem(item.id, {
-      subject: `[NJUPT 控制台] 通道测试 ${stamp}`,
-      text: body,
-      kind: "console",
-      markdown,
-      button,
-    })
+    const [ok, note] = await testItem(item.id, { notice, kind: "console" })
     await db.channel_tests.create({ data: { channel: item.id, ok, note: note.slice(0, 300) } })
     parts.push(`${item.name || item.id}=${ok ? "成功" : `失败: ${note}`}`)
   }

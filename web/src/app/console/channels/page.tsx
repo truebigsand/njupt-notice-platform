@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { connection } from "next/server"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -5,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { loadItems } from "@/lib/channels/store"
+import { loadItems, type Item } from "@/lib/channels/store"
 import { DEFS, TYPES } from "@/lib/channels/types"
 import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
@@ -18,9 +19,16 @@ export const metadata = { title: "通知通道" }
 
 const SELECT = "h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 
-export default async function ChannelsPage(props: { searchParams: Promise<{ msg?: string }> }) {
+function recipient(item: Item): string {
+  const c = item.config
+  if (item.type === "smtp") return c.to || c.user || "—"
+  if (item.type === "qqbot") return c.openid ? `…${c.openid.slice(-6)}` : "未绑定"
+  return c.default_uin || "—"
+}
+
+export default async function ChannelsPage(props: { searchParams: Promise<{ msg?: string; edit?: string }> }) {
   await connection()
-  const { msg } = await props.searchParams
+  const { msg, edit } = await props.searchParams
   const items = await loadItems()
   const tests = await db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 8 })
   const labelOf = (id: string) => {
@@ -29,145 +37,87 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
     // 列表化之前的记录里存的是族名
     return { qq: "QQ", mail: "邮件" }[id] ?? id
   }
+  const editing = edit ? items.find((entry) => entry.id === edit) : undefined
+  const adding = edit === "new"
 
   return (
     <>
-      <h1 className="text-xl font-semibold">通知通道</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">通知通道</h1>
+        <Button render={<Link href="/console/channels?edit=new" />} variant="outline">
+          添加通道
+        </Button>
+      </div>
       {msg ? <div className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">{msg}</div> : null}
 
       <Card>
         <CardHeader>
-          <CardTitle>通道列表</CardTitle>
+          <CardTitle>通道</CardTitle>
           <CardDescription>
-            按顺序发送：模式为「兜底」的通道，只在该族一条都没发成时才会尝试。保存后立即生效。
+            发送时同族里「总是发」的全部发；一条都没发成才轮到「兜底」。内容渲染与发送由各通道自己完成。
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {items.length === 0 ? (
-            <p className="text-sm text-muted-foreground">还没有通道，先在下面添加一条。</p>
-          ) : (
-            items.map((item, index) => {
-              const def = DEFS[item.type]
-              return (
-                <div key={item.id} className="space-y-3 rounded-lg border p-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary">{def.label}</Badge>
-                    <span className="text-xs text-muted-foreground">{item.id}</span>
-                    <span className="text-sm">{item.enabled ? "启用" : "已停用"}</span>
-                    <div className="ml-auto flex gap-2">
-                      <form action={moveChannel}>
-                        <input type="hidden" name="id" value={item.id} />
-                        <input type="hidden" name="delta" value="-1" />
-                        <Button type="submit" size="sm" variant="outline" disabled={index === 0}>
-                          上移
-                        </Button>
-                      </form>
-                      <form action={moveChannel}>
-                        <input type="hidden" name="id" value={item.id} />
-                        <input type="hidden" name="delta" value="1" />
-                        <Button type="submit" size="sm" variant="outline" disabled={index === items.length - 1}>
-                          下移
-                        </Button>
-                      </form>
-                      <form action={deleteChannel}>
-                        <input type="hidden" name="id" value={item.id} />
-                        <Button type="submit" size="sm" variant="destructive">
-                          删除
-                        </Button>
-                      </form>
-                    </div>
-                  </div>
-
-                  <form action={saveChannel} className="space-y-3">
-                    <input type="hidden" name="id" value={item.id} />
-                    <div className="grid gap-3 md:grid-cols-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor={`name-${item.id}`}>名称</Label>
-                        <Input id={`name-${item.id}`} name="name" defaultValue={item.name} />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor={`enabled-${item.id}`}>启用</Label>
-                        <label className="flex h-9 items-center gap-2 text-sm" htmlFor={`enabled-${item.id}`}>
-                          <input
-                            id={`enabled-${item.id}`}
-                            name="enabled"
-                            type="checkbox"
-                            defaultChecked={item.enabled}
-                            className="size-4 rounded border-input"
-                          />
-                          参与发送
-                        </label>
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor={`mode-${item.id}`}>模式</Label>
-                        <select id={`mode-${item.id}`} name="mode" defaultValue={item.mode} className={SELECT}>
-                          <option value="always">总是发</option>
-                          <option value="fallback">兜底</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 md:grid-cols-3">
-                      {def.fields.map((field) => (
-                        <div key={field.key} className="space-y-1.5">
-                          <Label htmlFor={`${item.id}-${field.key}`}>{field.label}</Label>
-                          {field.options ? (
-                            <select
-                              id={`${item.id}-${field.key}`}
-                              name={field.key}
-                              defaultValue={item.config[field.key] || field.options[0].value}
-                              className={SELECT}
-                            >
-                              {field.options.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                  {option.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <Input
-                              id={`${item.id}-${field.key}`}
-                              name={field.key}
-                              type={field.secret ? "password" : "text"}
-                              defaultValue={field.secret ? "" : (item.config[field.key] ?? "")}
-                              placeholder={field.secret && item.config[field.key] ? "已设置，留空＝不改" : ""}
-                            />
-                          )}
-                          {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
-                        </div>
-                      ))}
-                    </div>
-
-                    <Button type="submit">保存这一条</Button>
-                  </form>
-                </div>
-              )
-            })
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>添加通道</CardTitle>
-          <CardDescription>同一种类型可以加多条，比如两个收件邮箱。</CardDescription>
-        </CardHeader>
         <CardContent>
-          <form action={addChannel} className="flex flex-wrap items-end gap-2">
-            <div className="w-64 space-y-1.5">
-              <Label htmlFor="type">类型</Label>
-              <select id="type" name="type" className={SELECT} defaultValue={TYPES[0]}>
-                {TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {DEFS[type].label}
-                  </option>
+          {items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">还没有通道，先添加一条。</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-40">类型</TableHead>
+                  <TableHead>名称</TableHead>
+                  <TableHead className="w-28">状态</TableHead>
+                  <TableHead className="w-24">模式</TableHead>
+                  <TableHead className="w-40">收件</TableHead>
+                  <TableHead className="w-56">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((item, index) => (
+                  <TableRow key={item.id}>
+                    <TableCell className="whitespace-nowrap">{DEFS[item.type].label}</TableCell>
+                    <TableCell className="max-w-0 truncate" title={item.id}>
+                      {item.name}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={item.enabled ? "secondary" : "outline"}>{item.enabled ? "启用" : "停用"}</Badge>
+                    </TableCell>
+                    <TableCell>{item.mode === "fallback" ? "兜底" : "总是发"}</TableCell>
+                    <TableCell className="max-w-0 truncate text-muted-foreground" title={recipient(item)}>
+                      {recipient(item)}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1">
+                        <Button render={<Link href={`/console/channels?edit=${item.id}`} />} size="sm" variant="outline">
+                          编辑
+                        </Button>
+                        <form action={moveChannel}>
+                          <input type="hidden" name="id" value={item.id} />
+                          <input type="hidden" name="delta" value="-1" />
+                          <Button type="submit" size="sm" variant="ghost" disabled={index === 0} aria-label="上移">
+                            ↑
+                          </Button>
+                        </form>
+                        <form action={moveChannel}>
+                          <input type="hidden" name="id" value={item.id} />
+                          <input type="hidden" name="delta" value="1" />
+                          <Button type="submit" size="sm" variant="ghost" disabled={index === items.length - 1} aria-label="下移">
+                            ↓
+                          </Button>
+                        </form>
+                        <form action={deleteChannel}>
+                          <input type="hidden" name="id" value={item.id} />
+                          <Button type="submit" size="sm" variant="destructive">
+                            删除
+                          </Button>
+                        </form>
+                      </div>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </select>
-            </div>
-            <Button type="submit" variant="outline">
-              添加
-            </Button>
-          </form>
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
@@ -192,13 +142,6 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
             <div className="min-w-64 flex-1 space-y-1.5">
               <Label htmlFor="text">自定义正文（可留空）</Label>
               <Input id="text" name="text" placeholder="留空则用默认正文" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="rich">格式</Label>
-              <label className="flex h-9 items-center gap-2 text-sm" htmlFor="rich">
-                <input id="rich" name="rich" type="checkbox" className="size-4 rounded border-input" />
-                用富文本
-              </label>
             </div>
             <Button type="submit" variant="outline">
               发送
@@ -244,6 +187,107 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
           )}
         </CardContent>
       </Card>
+
+      {adding || editing ? (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 md:py-16">
+          <div className="w-full max-w-3xl space-y-4 rounded-xl border bg-background p-6 shadow-lg">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-medium">{adding ? "添加通道" : `编辑 · ${editing?.name ?? ""}`}</h2>
+              <Button render={<Link href="/console/channels" />} size="sm" variant="ghost">
+                关闭
+              </Button>
+            </div>
+
+            {adding ? (
+              <form action={addChannel} className="flex flex-wrap items-end gap-2">
+                <div className="w-64 space-y-1.5">
+                  <Label htmlFor="type">类型</Label>
+                  <select id="type" name="type" className={SELECT} defaultValue={TYPES[0]}>
+                    {TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {DEFS[type].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Button type="submit" variant="outline">
+                  添加并编辑
+                </Button>
+              </form>
+            ) : null}
+
+            {editing ? (
+              <form action={saveChannel} className="space-y-3">
+                <input type="hidden" name="id" value={editing.id} />
+                <div className="grid gap-3 md:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="name">名称</Label>
+                    <Input id="name" name="name" defaultValue={editing.name} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="enabled">启用</Label>
+                    <label className="flex h-9 items-center gap-2 text-sm" htmlFor="enabled">
+                      <input
+                        id="enabled"
+                        name="enabled"
+                        type="checkbox"
+                        defaultChecked={editing.enabled}
+                        className="size-4 rounded border-input"
+                      />
+                      参与发送
+                    </label>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="mode">模式</Label>
+                    <select id="mode" name="mode" defaultValue={editing.mode} className={SELECT}>
+                      <option value="always">总是发</option>
+                      <option value="fallback">兜底</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-3">
+                  {DEFS[editing.type].fields.map((field) => (
+                    <div key={field.key} className="space-y-1.5">
+                      <Label htmlFor={field.key}>{field.label}</Label>
+                      {field.options ? (
+                        <select
+                          id={field.key}
+                          name={field.key}
+                          defaultValue={editing.config[field.key] || field.options[0].value}
+                          className={SELECT}
+                        >
+                          {field.options.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Input
+                          id={field.key}
+                          name={field.key}
+                          type={field.secret ? "password" : "text"}
+                          defaultValue={field.secret ? "" : (editing.config[field.key] ?? "")}
+                          placeholder={field.secret && editing.config[field.key] ? "已设置，留空＝不改" : ""}
+                        />
+                      )}
+                      {field.hint ? <p className="text-xs text-muted-foreground">{field.hint}</p> : null}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2">
+                  <Button type="submit">保存</Button>
+                  <Button render={<Link href="/console/channels" />} variant="outline">
+                    取消
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </>
   )
 }
