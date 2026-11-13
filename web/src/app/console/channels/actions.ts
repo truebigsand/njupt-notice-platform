@@ -83,17 +83,10 @@ export async function testChannel(formData: FormData) {
   const targets = which === "all" ? items.filter((item) => item.enabled) : items.filter((item) => item.id === which)
   if (!targets.length) back("没有可测的通道")
 
-  // 富文本测试用一份固定的样子：标题层级、加粗、跳转链接与按钮，一眼能看出渲染效果
+  // 富文本测试用一份固定的样子：标题层级、加粗与按钮，一眼能看出渲染效果
   const board = String(section("notify").board_url ?? "").trim()
   const markdown = rich
-    ? [
-        "## 📋 富文本测试",
-        "",
-        `**${body}**`,
-        "",
-        "截止 11-14 20:00 · 通知平台",
-        board ? `[打开看板](${board})` : "",
-      ]
+    ? ["## 📋 富文本测试", "", `**${body}**`, "", "截止 11-14 20:00 · 通知平台"]
         .filter((line) => line !== "")
         .join("\n")
     : ""

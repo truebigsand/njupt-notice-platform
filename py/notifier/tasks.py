@@ -57,7 +57,7 @@ def _due(it) -> str:
 
 
 def _md_item(it, left: str) -> str:
-    """单条到期提醒的富文本正文。"""
+    """单条到期提醒的富文本正文。链接交给消息按钮，正文里不再重复一遍。"""
     meta = []
     if it["due_at"]:
         meta.append(f"截止 {it['due_at'].astimezone(TZ).strftime('%m-%d %H:%M')}")
@@ -68,8 +68,6 @@ def _md_item(it, left: str) -> str:
         f"**{it['title']}**",
         "",
         " · ".join(meta),
-        "",
-        f"[打开事项]({BOARD}/item/{it['id']})",
     ])
 
 
@@ -99,7 +97,7 @@ async def hourly(conn) -> None:
         if cur.fetchone():
             return
     text = f"📌 通知平台 · {len(rows)} 条新事项\n\n" + "\n\n".join(_line(r) for r in rows)
-    markdown = f"## 📌 {len(rows)} 条新事项\n\n" + "\n".join(_due(r) for r in rows) + f"\n\n[打开看板]({BOARD})"
+    markdown = f"## 📌 {len(rows)} 条新事项\n\n" + "\n".join(_due(r) for r in rows)
     ok, note = await push_qq(text, markdown, _button("打开看板", BOARD))
     for r in rows:
         _mark(conn, r["id"], "qq", "new", ok, note)
@@ -218,7 +216,6 @@ async def digest(conn) -> None:
         md_parts += ["", "## 采集缺口", ""] + [
             f"- 群 {g['group_id']} 缺 {g['n']} 条（QQ 离线期间的消息补不回来）" for g in gap_rows
         ]
-    md_parts += ["", f"[打开看板]({BOARD})"]
     ok, note = await push_qq("\n".join(parts), "\n".join(md_parts), _button("打开看板", BOARD))
     with conn.cursor() as cur:
         cur.execute(
