@@ -45,7 +45,7 @@ async def push(conn) -> dict:
     with conn.cursor() as cur:
         cur.execute(
             """SELECT count(*) AS n, count(*) FILTER (WHERE NOT ok) AS bad
-               FROM pushes WHERE sent_at > now() - interval '1 hour'"""
+               FROM deliveries WHERE sent_at > now() - interval '1 hour'"""
         )
         row = cur.fetchone()
     if not row or not row["n"] or row["bad"] < 2 or row["bad"] < row["n"]:

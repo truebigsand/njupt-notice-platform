@@ -8,8 +8,8 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { loadItems, type Item } from "@/lib/channels/store"
 import { DEFS, TYPES } from "@/lib/channels/types"
-import { db } from "@/lib/db"
 import { fmt } from "@/lib/format"
+import { channelTests } from "@/lib/queries/console"
 
 import { addChannel, deleteChannel, moveChannel, saveChannel, testChannel } from "./actions"
 
@@ -30,7 +30,7 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
   await connection()
   const { msg, edit } = await props.searchParams
   const items = await loadItems()
-  const tests = await db.channel_tests.findMany({ orderBy: { ts: "desc" }, take: 8 })
+  const tests = await channelTests(8)
   const labelOf = (id: string) => {
     const item = items.find((entry) => entry.id === id)
     if (item) return `${DEFS[item.type].label} · ${item.name}`
@@ -170,9 +170,9 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
               <TableBody>
                 {tests.map((row) => (
                   <TableRow key={String(row.id)}>
-                    <TableCell className="whitespace-nowrap">{fmt(row.ts)}</TableCell>
-                    <TableCell className="max-w-0 truncate" title={row.channel}>
-                      {labelOf(row.channel)}
+                    <TableCell className="whitespace-nowrap">{fmt(row.sent_at)}</TableCell>
+                    <TableCell className="max-w-0 truncate" title={row.channel_id ?? ""}>
+                      {labelOf(row.channel_id ?? "")}
                     </TableCell>
                     <TableCell>
                       <Badge variant={row.ok ? "secondary" : "destructive"}>{row.ok ? "成功" : "失败"}</Badge>

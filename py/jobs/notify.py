@@ -29,22 +29,12 @@ async def push_qq(notice: dict) -> tuple[bool, str]:
                         uin=_cfg("push_target_uin", None), notice=notice)
 
 
-def _item(it) -> dict:
-    return {
-        "id": it["id"],
-        "title": it["title"],
-        "due": it["due_at"].isoformat() if it["due_at"] else None,
-        "group": it["group_name"] or str(it["group_id"]),
-    }
+def _notice(kind: str, push_kind: str, **rest) -> dict:
+    """语义负载：只报「关于哪些事项、哪一档」，标题与日期由控制台渲染。
 
-
-def _mark(conn, item_id, channel, kind, ok, note="", due_at=None):
-    # note 记的是这一条走了哪条出口（bot / onebot）与回执，成功也留下，事后能查
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO pushes (item_id, channel, kind, due_at, ok, note) VALUES (%s,%s,%s,%s,%s,%s)",
-            (item_id, channel, kind, due_at, ok, note[:500]),
-        )
+    push_kind 落进投递账本的 kind 列（due24 / new / digest），和上面的粗粒度 kind 不是一回事。
+    """
+    return {"kind": kind, "push_kind": push_kind, **rest}
 
 
 def _left_text(hours: float) -> str:
@@ -58,19 +48,17 @@ async def hourly(conn) -> dict:
             """SELECT i.id, i.title, i.topic, i.due_at, i.group_name, i.group_id, i.detail
                FROM items i
                WHERE i.status = 'new' AND i.created_at > now() - interval '7 days'
-                 AND NOT EXISTS (SELECT 1 FROM pushes p WHERE p.item_id = i.id AND p.kind = 'new' AND p.ok)
+                 AND NOT EXISTS (SELECT 1 FROM deliveries p WHERE p.item_id = i.id AND p.kind = 'new' AND p.ok)
                ORDER BY i.due_at NULLS LAST, i.id LIMIT 20"""
         )
         rows = cur.fetchall()
         if not rows:
             return {"action": "idle", "ok": True, "note": "没有待发的新事项"}
-        cur.execute("SELECT 1 FROM pushes WHERE kind = 'new' AND sent_at > now() - interval '55 minutes' LIMIT 1")
+        cur.execute("SELECT 1 FROM deliveries WHERE kind = 'new' AND sent_at > now() - interval '55 minutes' LIMIT 1")
         if cur.fetchone():
             return {"action": "idle", "ok": True, "note": "55 分钟内已合并过"}
-    notice = {"kind": "new", "items": [_item(r) for r in rows], "url": BOARD}
+    notice = _notice("new", "new", item_ids=[r["id"] for r in rows], url=BOARD)
     ok, note = await push_qq(notice)
-    for r in rows:
-        _mark(conn, r["id"], "qq", "new", ok, note)
     print(f"[push] 小时合并 {len(rows)} 条 → {'成功' if ok else '失败: ' + note}", flush=True)
     return {"action": "send", "ok": ok, "note": note, "count": len(rows)}
 
@@ -102,23 +90,21 @@ async def due(conn) -> dict:
             # 同一档同一截止只发一次：改期后 due_at 变了，才会重新提醒；
             # 改说明文字、被同一条消息再次并单都不影响。发失败的不算数，30 分钟后重试。
             cur.execute(
-                """SELECT 1 FROM pushes WHERE item_id = %s AND kind = %s AND due_at IS NOT DISTINCT FROM %s
+                """SELECT 1 FROM deliveries WHERE item_id = %s AND kind = %s AND due_at IS NOT DISTINCT FROM %s
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
                 (it["id"], kind, it["due_at"]),
             )
             if cur.fetchone():
                 continue
         left = _left_text(left_h)
-        notice = {"kind": "due", "title": left, "items": [_item(it)], "url": f"{BOARD}/item/{it['id']}"}
+        notice = _notice("due", kind, title=left, item_ids=[it["id"]], url=f"{BOARD}/item/{it['id']}")
         ok, note = await push_qq(notice)
-        _mark(conn, it["id"], "qq", kind, ok, note, it["due_at"])
         sent += 1
         failed += 0 if ok else 1
         if off in mail_offsets:
             mok, mnote = await notify(
                 f"[通知平台] {it['title']} {left}", "", mail=True, kind="notice", notice=notice,
             )
-            _mark(conn, it["id"], "mail", kind, mok, mnote, it["due_at"])
             failed += 0 if mok else 1
         print(f"[due] #{it['id']} {kind}（{left}）→ {'成功' if ok else '失败: ' + note}", flush=True)
     return {"action": "send" if sent else "idle", "ok": failed == 0, "count": sent}
@@ -135,7 +121,7 @@ async def digest(conn) -> dict:
     with conn.cursor() as cur:
         # 成功过就不再发；失败过的 20 分钟内不重试，避免每轮都打一遍推送通道
         cur.execute(
-            """SELECT 1 FROM pushes WHERE kind = 'digest' AND sent_at::date = %s
+            """SELECT 1 FROM deliveries WHERE kind = 'digest' AND sent_at::date = %s
                  AND (ok OR sent_at > now() - interval '20 minutes') LIMIT 1""",
             (today,),
         )
@@ -158,20 +144,15 @@ async def digest(conn) -> dict:
     if not items and not notes and not gap_rows:
         db.log(conn, "info", "digest", f"{today} 无新事项与动态，不发送摘要")
         return {"action": "idle", "ok": True, "note": "今天没有内容"}
-    notice = {
-        "kind": "digest",
-        "title": today.strftime("%m-%d"),
-        "items": [_item(i) for i in items],
-        "notes": [n["note"] for n in notes],
-        "gaps": [f"群 {g['group_id']} 缺 {g['n']} 条（QQ 离线期间的消息补不回来）" for g in gap_rows],
-        "url": BOARD,
-    }
+    notice = _notice(
+        "digest", "digest",
+        title=today.strftime("%m-%d"),
+        item_ids=[i["id"] for i in items],
+        notes=[n["note"] for n in notes],
+        gaps=[f"群 {g['group_id']} 缺 {g['n']} 条（QQ 离线期间的消息补不回来）" for g in gap_rows],
+        url=BOARD,
+    )
     ok, note = await push_qq(notice)
-    with conn.cursor() as cur:
-        cur.execute(
-            "INSERT INTO pushes (item_id, channel, kind, ok, note) VALUES (NULL,'qq','digest',%s,%s)",
-            (ok, note),
-        )
     print(f"[digest] {len(items)} 事项 / {len(notes)} 动态 → {'成功' if ok else '失败: ' + note}", flush=True)
     return {"action": "send", "ok": ok, "note": note, "count": len(items)}
 

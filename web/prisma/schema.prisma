@@ -18,13 +18,6 @@ model settings {
   updatedAt DateTime @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
 }
 
-model channel_tests {
-  id      BigInt   @id @default(autoincrement())
-  ts      DateTime @default(now()) @db.Timestamptz(6)
-  channel String
-  ok      Boolean  @default(true)
-  note    String   @default("")
-}
 
 model events {
   id      BigInt   @id @default(autoincrement())
@@ -209,7 +202,7 @@ model items {
   topic         String         @default("")
   item_files    item_files[]
   item_sources  item_sources[]
-  pushes        pushes[]
+  deliveries    deliveries[]
 
   @@index([group_id, created_at(sort: Desc)], map: "items_group_idx")
   @@index([status, due_at], map: "items_status_due_idx")
@@ -249,17 +242,25 @@ model llm_usage {
   @@index([ts], map: "llm_usage_ts_idx")
 }
 
-model pushes {
-  id      BigInt   @id @default(autoincrement())
-  item_id BigInt?
-  channel String
-  kind    String
-  sent_at DateTime @default(now()) @db.Timestamptz(6)
-  due_at  DateTime? @db.Timestamptz(6)
-  ok      Boolean  @default(true)
-  note    String   @default("")
-  items   items?   @relation(fields: [item_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+/// 一次投递 = 某个通道条目发了一次。写点唯一在 lib/channels/index.ts。
+model deliveries {
+  id           BigInt    @id @default(autoincrement())
+  subject      String    @default("")
+  /// due24 / new / digest / test / reading / console
+  kind         String
+  /// mail / qq / test
+  family       String
+  /// settings.channels.items[].id，能追到具体是哪条通道
+  channel_id   String?
+  channel_type String    @default("")
+  item_id      BigInt?
+  due_at       DateTime? @db.Timestamptz(6)
+  ok           Boolean   @default(true)
+  note         String    @default("")
+  sent_at      DateTime  @default(now()) @db.Timestamptz(6)
+  items        items?    @relation(fields: [item_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@index([item_id, kind], map: "pushes_item_kind_idx")
-  @@index([kind, sent_at(sort: Desc)], map: "pushes_kind_sent_idx")
+  @@index([item_id, kind], map: "deliveries_item_kind_idx")
+  @@index([kind, sent_at(sort: Desc)], map: "deliveries_kind_sent_idx")
+  @@index([channel_id], map: "deliveries_channel_idx")
 }

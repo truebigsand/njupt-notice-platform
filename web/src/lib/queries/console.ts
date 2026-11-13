@@ -112,5 +112,10 @@ export async function sentToday(kind: string) {
 }
 
 export async function channelTests(take: number) {
-  return db.channel_tests.findMany({ orderBy: { ts: "desc" }, take })
+  return db.deliveries.findMany({
+    where: { kind: "test" },
+    orderBy: { sent_at: "desc" },
+    take,
+    select: { id: true, channel_id: true, ok: true, note: true, sent_at: true },
+  })
 }

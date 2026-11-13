@@ -7,7 +7,6 @@ import { testItem } from "@/lib/channels"
 import { loadItems, newItem, saveItems } from "@/lib/channels/store"
 import { defOf, type ChannelType } from "@/lib/channels/types"
 import { section } from "@/lib/config"
-import { db } from "@/lib/db"
 import { requireUser } from "@/lib/guard"
 
 function back(msg: string): never {
@@ -94,8 +93,7 @@ export async function testChannel(formData: FormData) {
 
   const parts: string[] = []
   for (const item of targets) {
-    const [ok, note] = await testItem(item.id, { notice, kind: "console" })
-    await db.channel_tests.create({ data: { channel: item.id, ok, note: note.slice(0, 300) } })
+    const [ok, note] = await testItem(item.id, notice)
     parts.push(`${item.name || item.id}=${ok ? "成功" : `失败: ${note}`}`)
   }
   back(parts.join("；"))

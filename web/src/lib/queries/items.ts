@@ -113,10 +113,10 @@ export async function detail(id: bigint) {
       orderBy: { id: "asc" },
       select: { id: true, name: true, size: true, summary: true },
     }),
-    db.pushes.findMany({
+    db.deliveries.findMany({
       where: { item_id: id },
       orderBy: { sent_at: "desc" },
-      select: { id: true, channel: true, kind: true, ok: true, sent_at: true },
+      select: { id: true, family: true, channel_id: true, kind: true, ok: true, sent_at: true },
     }),
   ])
   return { item, sources, files, pushes }

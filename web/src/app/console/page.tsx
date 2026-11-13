@@ -96,7 +96,7 @@ export default async function ConsoleOverviewPage() {
       ok: lastTest ? lastTest.ok : null,
       state: lastTest ? (lastTest.ok ? "最近一次成功" : "最近一次失败") : "没测过",
       detail: lastTest?.note ?? "邮件与 QQ 各发一条即知",
-      at: lastTest ? `${fmt(lastTest.ts)}（${ago(secondsSince(lastTest.ts))}）` : undefined,
+      at: lastTest ? `${fmt(lastTest.sent_at)}（${ago(secondsSince(lastTest.sent_at))}）` : undefined,
     },
   ]
 

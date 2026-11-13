@@ -204,7 +204,7 @@ export default async function ItemPage(props: {
               {pushes.map((row) => (
                 <TableRow key={String(row.id)}>
                   <TableCell className="whitespace-nowrap">{fmt(row.sent_at)}</TableCell>
-                  <TableCell>{channelLabel(row.channel)}</TableCell>
+                  <TableCell>{channelLabel(row.family)}</TableCell>
                   <TableCell>{pushKindLabel(row.kind)}</TableCell>
                   <TableCell>
                     <Badge variant={row.ok ? "secondary" : "destructive"}>
