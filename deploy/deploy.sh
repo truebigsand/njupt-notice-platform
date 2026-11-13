@@ -28,6 +28,17 @@ sync_src() {
 
 # 迁移与清单的检查放在最前面：有问题就立刻停，不白跑一次构建和全量分发
 sync_src
+
+# 迁移在本机跑：node-b 上没有 prisma CLI，web 镜像是 standalone，容器里也没有。
+# 用 migrator 身份连库（DSN 只在 node-b 上），跑完再让 apply.sh 复核一遍。
+if [ "$CHECK" != "--check" ]; then
+  echo "== 应用数据库迁移"
+  MIGRATE_DSN=$(ssh "$NODE_B" "grep -m1 '^DATABASE_URL_MIGRATE=' /opt/njupt/config/njupt.env | cut -d= -f2-")
+  MIGRATE_DSN=${MIGRATE_DSN%\"}
+  MIGRATE_DSN=${MIGRATE_DSN#\"}
+  ( cd web && DATABASE_URL="$MIGRATE_DSN" npx --no-install prisma migrate deploy )
+fi
+
 ssh "$NODE_B" "bash /root/njupt-build/deploy/apply.sh $TAG --check"
 if [ "$CHECK" = "--check" ]; then
   exit 0

@@ -13,7 +13,7 @@ from njupt import db
 from njupt.config import CFG
 from njupt.notify import notify
 
-from .reading_render import TZ
+from .reading_notice import TZ
 
 
 def _cfg(name: str, default):

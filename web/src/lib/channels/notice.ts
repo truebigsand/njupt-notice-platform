@@ -8,6 +8,16 @@ const TITLE = "margin:0 0 16px;font-size:22px;line-height:1.45;font-weight:700"
 const H2 = "margin:22px 0 10px;font-size:14px;letter-spacing:.04em;color:#57606a"
 const LIST = "margin:0;padding-left:20px;color:#1f2328"
 const HR = "border:0;border-top:1px solid #dfe3e8;margin:22px 0"
+const RULE = "─".repeat(18)
+
+/** 读报这类长文用块表达内容，版式仍由这里的渲染器决定。 */
+export type NoticeBlock =
+  | { type: "lead"; text: string }
+  | { type: "para"; text: string }
+  | { type: "quote"; text: string }
+  | { type: "image"; src: string }
+
+export type NoticeSection = { label?: string; blocks: NoticeBlock[] }
 
 /** 邮件统一外壳：浅灰底、白卡片、统一字体与行高。 */
 function shell(body: string): string {
@@ -23,12 +33,18 @@ export type NoticeItem = {
 }
 
 export type Notice = {
-  kind: "due" | "new" | "digest" | "test" | "raw"
+  kind: "due" | "new" | "digest" | "test" | "reading" | "raw"
   /** due: 还有多少时间；digest: 日期；test: 测试正文 */
   title?: string
+  /** 抬头小字（读报的板块 · 日期 · 词数） */
+  kicker?: string
+  /** 封面图，放在标题与正文之间 */
+  cover?: string
   items?: NoticeItem[]
   notes?: string[]
   gaps?: string[]
+  /** 长文内容块（读报） */
+  sections?: NoticeSection[]
   /** 跳转地址，QQ 机器人会把它做成按钮 */
   url?: string
   /** raw 用：调用方已经拼好的正文 */
@@ -73,6 +89,19 @@ function summary(notice: Notice, index: number): string {
 export function plain(notice: Notice): string {
   const items = notice.items ?? []
   if (notice.kind === "raw") return notice.text ?? ""
+  if (notice.kind === "reading") {
+    const lines = [notice.title ?? "", notice.kicker ?? "", notice.url ?? "", "", RULE, ""]
+    for (const section of notice.sections ?? []) {
+      if (section.label) lines.push(section.label, "")
+      for (const block of section.blocks) {
+        if (block.type === "image") continue
+        lines.push(block.type === "quote" ? `评论：${block.text}` : block.text, "")
+      }
+      lines.push(RULE, "")
+    }
+    if (notice.url) lines.push(`原文：${notice.url}`)
+    return lines.join("\n").replace(/\n{3,}/g, "\n\n")
+  }
   if (notice.kind === "test") return notice.title ?? ""
   if (notice.kind === "due") {
     const it = items[0]
@@ -108,6 +137,17 @@ export function plain(notice: Notice): string {
 export function markdown(notice: Notice): string {
   const items = notice.items ?? []
   if (notice.kind === "raw") return notice.text ?? ""
+  if (notice.kind === "reading") {
+    const lines = [`## ${notice.title ?? ""}`, "", notice.kicker ?? ""]
+    for (const section of notice.sections ?? []) {
+      if (section.label) lines.push("", `### ${section.label}`)
+      for (const block of section.blocks) {
+        if (block.type === "image") continue
+        lines.push("", block.type === "quote" ? `> ${block.text}` : block.text)
+      }
+    }
+    return lines.join("\n")
+  }
   if (notice.kind === "test") return ["## 📋 富文本测试", "", `**${notice.title ?? ""}**`].join("\n")
   if (notice.kind === "due") {
     const head = `## ⏰ ${notice.title ?? ""}`
@@ -131,6 +171,37 @@ export function html(notice: Notice): string {
   if (notice.kind === "raw") return notice.html ?? ""
   const escape = (text: string) => text.replace(/[<>&]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[ch] ?? ch)
   const items = notice.items ?? []
+  if (notice.kind === "reading") {
+    const parts: string[] = []
+    if (notice.kicker) parts.push(`<div style="font-size:12px;letter-spacing:.12em;color:#8b949e">${escape(notice.kicker)}</div>`)
+    parts.push(`<h1 style="${TITLE}">${escape(notice.title ?? "")}</h1>`)
+    if (notice.cover) {
+      parts.push(`<p style="margin:0 0 20px"><img src="${escape(notice.cover)}" alt="" style="max-width:100%;border-radius:8px;display:block"></p>`)
+    }
+    for (const section of notice.sections ?? []) {
+      parts.push(`<hr style="${HR}">`)
+      if (section.label) {
+        parts.push(`<div style="margin:0 0 10px;font-size:12px;letter-spacing:.14em;color:#8b949e">${escape(section.label)}</div>`)
+      }
+      for (const block of section.blocks) {
+        if (block.type === "lead") {
+          parts.push(`<p style="margin:0 0 12px;font-size:17px;font-weight:600;line-height:1.65">${escape(block.text)}</p>`)
+        } else if (block.type === "quote") {
+          parts.push(`<p style="margin:0;padding:10px 14px;border-left:3px solid #d0d7de;background:#f6f8fa;color:#374151">${escape(block.text)}</p>`)
+        } else if (block.type === "para") {
+          parts.push(`<p style="margin:0 0 14px;color:#374151">${escape(block.text)}</p>`)
+        } else if (block.type === "image") {
+          parts.push(`<p style="margin:0 0 20px"><img src="${escape(block.src)}" alt="" style="max-width:100%;border-radius:8px;display:block"></p>`)
+        }
+      }
+    }
+    if (notice.url) {
+      parts.push(`<hr style="${HR}">`)
+      const host = notice.url.split("//")[1]?.split("/")[0] ?? notice.url
+      parts.push(`<p style="margin:0;font-size:13px;color:#8b949e">原文 <a href="${escape(notice.url)}" style="color:#2563eb;text-decoration:none">${escape(host)}</a></p>`)
+    }
+    return shell(parts.join("\n"))
+  }
   if (notice.kind === "test") return shell(`<p style="margin:0"><strong>${escape(notice.title ?? "")}</strong></p>`)
   const parts: string[] = []
   if (notice.kind === "due") {

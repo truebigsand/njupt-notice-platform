@@ -47,3 +47,71 @@ Prisma 的 model 名和表名一致，所以 schema 里只在名字不同时才�
 探活原来跑在 node-a 的 systemd timer 上，脚本和配置都在仓库外。迁进 k3s 之后和其余定时任务同一套发布流程，改代码就是改仓库。
 
 探活只判断「进程还在、端口能连、页面能开」，不承担业务健康检查。具体每个目标的期望值写在 `py/jobs/watchdog.py` 的目标清单里。
+
+## 什么时候跑：只有 schedules 表一处
+
+`notifier` 那个常驻循环、`reading`/`monitor`/`watchdog` 三个 CronJob 曾经是四种调度实现（60 s / 120 s / 300 s / 120 s，各自在函数体里判时间）。现在只有一处：
+
+- `schedules` 表一行一个作业：cron、单作业超时、上次结果。
+- `py/jobs/runner.py` 由**唯一一个** CronJob 每 2 分钟拉起一次，查表拿到点的作业，并发跑，各自用 `pg_try_advisory_lock` 防重入。
+- 作业本体是无状态函数 `async def name(conn) -> dict`，接一条连接、返回结果，不管自己什么时候被调用。
+
+两条规矩：
+
+1. **cron 的粒度必须落在 runner 的 2 分钟栅格上**（偶数分钟）。写 `*/5` 会永远碰不上。
+2. 「这一轮该不该发」的业务窗口留在作业里（21:00 之后才发日报、55 分钟内不重复合并、10 分钟重试）。调度回答「什么时候轮到」，作业回答「这一轮要不要发」，两者不是一回事。
+
+加一个定时任务 = 插一行 `schedules` + 写一个函数 + 在 `jobs/runner.py` 的 `JOBS` 里登记。不需要改 k8s 清单。
+
+## 通知内容：Python 只说「发什么」，TS 决定「长什么样」
+
+跨进程负载是语义的：
+
+```
+{kind, push_kind, item_ids: [12, 34], title, notes, gaps, url}
+```
+
+标题、截止时间、群名由 `web/src/lib/channels/expand.ts` 按 id 补齐，渲染只有 `channels/notice.ts` 一处。读报这类长文用 `sections`（lead / para / quote / image 块）传内容，HTML 由同一个渲染器拼。
+
+`kind: "raw"`（调用方直接给 HTML）已经关掉：曾经读报在 Python 里拼卡片，邮件版式有两份真源，改一次样式要改两个语言。
+
+## 投递账本只有一张表
+
+`deliveries` 一行 = 某个通道条目发了一次：`channel_id` 追到具体哪条通道，`item_id` 追到具体事项，`kind` 是 `due24` / `new` / `digest` / `test` / `reading`。
+
+- 写点唯一：`web/src/lib/channels/index.ts` 的 `record()`。Python 不再写推送账本。
+- `pushes` 与 `channel_tests` 已并入此表：前者只有 Python 写、后者只有 TS 写，两个页面各查各的。
+- 批次推送（小时合并、日报）按事项逐条落行，所以「这条事项发过没有」仍是一次索引查询。
+
+## 事项可见性写在视图里
+
+「停用群的事项不显示」原来在 web 侧 6 处查询里各写一遍，Python 的 `expire` 漏了这条。现在是一个视图：
+
+```sql
+items_visible  -- NOT EXISTS (停用群)
+```
+
+读列表、计数、日历、清理一律 `FROM items_visible`。Python 侧用到的地方同样走视图。
+
+## web 的读模型层
+
+页面不写 SQL，查询在 `web/src/lib/queries/`：
+
+- `items.ts`：看板列表与计数、日历、详情、过期清理
+- `groups.ts`：白名单
+- `console.ts`：三张控制台页共用的统计、心跳、账本
+
+动态 WHERE 仍用字符串 + 参数数组拼（`$queryRawUnsafe`）。`Prisma.sql` 片段在 Next 打包分块后会退化成 jsonb 绑定参数（`WHERE $1` / `ORDER BY $2`），这条路径不依赖它。
+
+## 心跳按组件名上报
+
+进程调 `db.beat(conn, "collector")`，名字到显示名的映射在 `py/njupt/db.py` 的 `COMPONENTS`，判活阈值在 `heartbeats.stale_after_sec`。页面与 `watchdog` 读同一行的阈值，不再各写一个常数（曾经概览页判 720 秒、通知看板判 360 秒，同一个组件在两个页面结论相反）。
+
+## 迁移在哪跑
+
+`deploy/deploy.sh` 在同步完源码后、构建镜像前，用 migrator 身份在本机跑 `prisma migrate deploy`（DSN 从 node-b 的 `/opt/njupt/config/njupt.env` 取）。node-b 上没有 prisma CLI，web 镜像是 standalone，容器里也没有——所以这一步只能在发布脚本里。
+
+`apply.sh --check` 仍会复核 `_prisma_migrations`，缺一条就停。
+
+**新建的表要显式授权**：表由 `njupt_migrator` 建、归 `njupt_app_owner`，应用角色 `njupt_app` 需要 `SELECT/INSERT/UPDATE/DELETE`。`20261114060000_schedules_grants` 已经把 migrator 的默认权限定死，新建表不会再漏；但如果以后换角色建表，记得改这条。
+

@@ -6,7 +6,7 @@
 
 import { db } from "@/lib/db"
 
-import { type Notice, type NoticeItem, toNotice } from "./notice"
+import { type Notice, type NoticeBlock, type NoticeItem, type NoticeSection, toNotice } from "./notice"
 
 export type Fallback = { subject: string; text: string; html: string }
 
@@ -50,12 +50,54 @@ async function itemsOf(ids: number[]): Promise<NoticeItem[]> {
   })
 }
 
+function blockOf(raw: unknown): NoticeBlock | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const b = raw as Record<string, unknown>
+  const type = String(b.type ?? "")
+  if (type === "image") {
+    const src = String(b.src ?? "").trim()
+    return src ? { type: "image", src } : null
+  }
+  const text = String(b.text ?? "").trim()
+  if (!text) return null
+  if (type === "lead" || type === "para" || type === "quote") return { type, text }
+  return null
+}
+
+function sectionsOf(value: unknown): NoticeSection[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((raw) => {
+    if (typeof raw !== "object" || raw === null) return []
+    const s = raw as Record<string, unknown>
+    const blocks = Array.isArray(s.blocks) ? s.blocks.flatMap((b) => blockOf(b) ?? []) : []
+    if (!blocks.length) return []
+    return [{ label: s.label == null ? undefined : String(s.label), blocks }]
+  })
+}
+
 export async function expand(raw: unknown, fallback: Fallback): Promise<Expanded> {
   if (typeof raw !== "object" || raw === null) {
     return { notice: toNotice(raw, fallback), itemIds: [], ledgerKind: "" }
   }
   const r = raw as Record<string, unknown>
   const kind = String(r.kind ?? "")
+
+  // 读报：内容块由抓取端给，版式在这里定
+  if (kind === "reading") {
+    return {
+      notice: {
+        kind: "reading",
+        title: r.title == null ? undefined : String(r.title),
+        kicker: r.kicker == null ? undefined : String(r.kicker),
+        cover: typeof r.cover === "string" && r.cover ? r.cover : undefined,
+        sections: sectionsOf(r.sections),
+        url: typeof r.url === "string" ? r.url : undefined,
+      },
+      itemIds: [],
+      ledgerKind: String(r.push_kind ?? "reading"),
+    }
+  }
+
   const ids = idList(r.item_ids)
   // 没有 item_ids 的（老调用方、纯文本）仍按原样处理
   if (!KINDS.has(kind) || (!ids.length && kind !== "test")) {

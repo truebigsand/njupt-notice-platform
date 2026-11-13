@@ -26,7 +26,7 @@ from njupt.notify import notify
 from . import reading_ai
 from .reading_parse import (BASE, MIN_WORDS, _SEP_RE, _extract, _text, _words,  # noqa: F401
                             norm_url)
-from .reading_render import SECTIONS, TZ, render
+from .reading_notice import SECTIONS, TZ, build_notice
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; njupt-console/0.1; +https://console.example.com)"}
 MAX_FETCH = 24          # 一轮最多抓多少篇；按板块平分，避免前一个板块吃满预算
@@ -205,8 +205,8 @@ async def preview_summary(art: dict) -> dict | None:
 async def send_one(conn, art: dict, kind: str = "daily") -> tuple[bool, str]:
     rid = save_reading(conn, art)
     summary = await ensure_summary(conn, rid, art)
-    text, html = render(art, summary)
-    ok, note = await notify(subject_of(art), text, html=html, mail=True, kind="reading")
+    ok, note = await notify(subject_of(art), "", mail=True, kind="reading",
+                            notice=build_notice(art, summary))
     mark(conn, rid, kind, ok, note)
     db.event("info" if ok else "error", "reading",
              f"{kind} {art['url']} → {'成功' if ok else '失败: ' + note}")
