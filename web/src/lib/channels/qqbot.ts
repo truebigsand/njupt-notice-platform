@@ -14,6 +14,11 @@ const MAX_PARTS = 5
 
 type Result = [ok: boolean, note: string]
 
+export type Outgoing = { text: string; markdown?: string; button?: { label: string; url: string } }
+
+/** 平台拒收富文本的错误码。只对这几种退回纯文本，超长/限频之类的直接报失败。 */
+const MD_REJECTED = new Set(["40034008", "40034011", "40034024", "40034124", "40034127"])
+
 const tokens = new Map<string, { token: string; exp: number }>()
 
 async function accessToken(appid: string, secret: string): Promise<string> {
@@ -82,17 +87,88 @@ async function post(item: Item, payload: Record<string, unknown>): Promise<strin
   return body.id ?? "ok"
 }
 
-/** 主动消息推给绑定用户；分多条时逐条发，任一条失败即整体失败。 */
-export async function send(item: Item, text: string): Promise<Result> {
-  if (!ready(item.type, item.config)) return [false, "机器人 AppID / AppSecret / openid 未配置齐全"]
-  const parts = split(text)
+/** Markdown 优先按空行切段，单段过长再退回按行切，避免把成对的加粗/链接截断。 */
+function splitMarkdown(body: string): string[] {
+  const out: string[] = []
+  let cur = ""
+  for (const block of body.split(/\n{2,}/)) {
+    const piece = block.trim()
+    if (!piece) continue
+    if (piece.length > MAX_CHARS) {
+      if (cur) {
+        out.push(cur)
+        cur = ""
+      }
+      out.push(...split(piece))
+      continue
+    }
+    if (cur && cur.length + 2 + piece.length > MAX_CHARS) {
+      out.push(cur)
+      cur = piece
+    } else {
+      cur = cur ? `${cur}\n\n${piece}` : piece
+    }
+  }
+  if (cur) out.push(cur)
+  if (out.length <= MAX_PARTS) return out
+  const kept = out.slice(0, MAX_PARTS)
+  kept[MAX_PARTS - 1] += "\n\n…（其余见看板）"
+  return kept
+}
+
+/** 内嵌键盘：只放一行「跳转」按钮，老客户端给一句提示。 */
+function keyboard(button?: Outgoing["button"]) {
+  if (!button?.url) return undefined
+  const label = button.label.slice(0, 10)
+  return {
+    content: {
+      rows: [
+        {
+          buttons: [
+            {
+              id: "board",
+              render_data: { label, visited_label: label, style: 1 },
+              action: { type: 0, permission: { type: 2 }, data: button.url, unsupport_tips: "请升级手机 QQ 后查看" },
+            },
+          ],
+        },
+      ],
+    },
+  }
+}
+
+async function postParts(item: Item, body: string, button: Outgoing["button"], markdown: boolean): Promise<Result> {
+  const parts = markdown ? splitMarkdown(body) : split(body)
   let last = ""
   try {
-    for (const part of parts) last = await post(item, { msg_type: 0, content: part })
-    return [true, `bot ${last}${parts.length > 1 ? ` · ${parts.length} 条` : ""}`]
+    for (let i = 0; i < parts.length; i += 1) {
+      const payload: Record<string, unknown> = markdown
+        ? { msg_type: 2, markdown: { content: parts[i] } }
+        : { msg_type: 0, content: parts[i] }
+      // 按钮只挂在最后一片上，避免同一条提醒出现多个同样的按钮
+      if (button && i === parts.length - 1) payload.keyboard = keyboard(button)
+      last = await post(item, payload)
+    }
+    return [true, `${last}${parts.length > 1 ? ` · ${parts.length} 条` : ""}`]
   } catch (err) {
     return [false, `${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]
   }
+}
+
+/** 主动消息推给绑定用户；有富文本时优先发 Markdown，平台拒收则退回纯文本。 */
+export async function send(item: Item, msg: Outgoing): Promise<Result> {
+  if (!ready(item.type, item.config)) return [false, "机器人 AppID / AppSecret / openid 未配置齐全"]
+  const markdown = msg.markdown ?? ""
+  if ((item.config.format || "markdown") === "markdown" && markdown) {
+    const [ok, note] = await postParts(item, markdown, msg.button, true)
+    if (ok) return [true, `md ${note}`]
+    const code = /qqbot (\d+)/.exec(note)?.[1] ?? ""
+    if (!MD_REJECTED.has(code)) return [false, note]
+    const [ok2, note2] = await postParts(item, msg.text, undefined, false)
+    return ok2 ? [true, `纯文本回退(${code}) ${note2}`] : [false, note2]
+  }
+  const [ok, note] = await postParts(item, msg.text, undefined, false)
+  return ok ? [true, `bot ${note}`] : [false, note]
 }
 
 /** 被动回复，只在收到事件后 60 分钟内可用。绑定确认走这条。 */

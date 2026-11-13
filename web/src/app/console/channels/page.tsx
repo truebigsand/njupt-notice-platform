@@ -193,6 +193,13 @@ export default async function ChannelsPage(props: { searchParams: Promise<{ msg?
               <Label htmlFor="text">自定义正文（可留空）</Label>
               <Input id="text" name="text" placeholder="留空则用默认正文" />
             </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="rich">格式</Label>
+              <label className="flex h-9 items-center gap-2 text-sm" htmlFor="rich">
+                <input id="rich" name="rich" type="checkbox" className="size-4 rounded border-input" />
+                用富文本
+              </label>
+            </div>
             <Button type="submit" variant="outline">
               发送
             </Button>

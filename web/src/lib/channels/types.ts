@@ -52,6 +52,15 @@ export const DEFS: Record<ChannelType, Def> = {
       { key: "appid", label: "AppID", hint: "QQ 开放平台 → 开发设置" },
       { key: "app_secret", label: "AppSecret", secret: true, hint: "留空＝不改" },
       { key: "openid", label: "收件 openid", hint: "在 QQ 里给机器人发一句话后自动写入" },
+      {
+        key: "format",
+        label: "格式",
+        hint: "平台拒收富文本时会自动退回纯文本",
+        options: [
+          { value: "markdown", label: "富文本（Markdown）" },
+          { value: "text", label: "纯文本" },
+        ],
+      },
     ],
   },
   onebot: {

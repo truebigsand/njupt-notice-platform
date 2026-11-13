@@ -31,12 +31,20 @@ def _result(res: dict, channel: str) -> tuple[bool, str]:
 
 async def notify(subject: str, text: str, *, html: str = "", mail: bool = False,
                  qq: bool = False, uin: int | str | None = None,
-                 kind: str = "console") -> tuple[bool, str]:
-    """发一封（或一条）通知，返回指定通道的结果。"""
+                 kind: str = "console", markdown: str = "",
+                 button: dict | None = None) -> tuple[bool, str]:
+    """发一封（或一条）通知，返回指定通道的结果。
+
+    markdown / button 只给支持富文本的通道用（QQ 官方机器人），其余通道仍看 text。
+    """
     payload = {"subject": subject, "text": text, "html": html,
                "mail": mail, "qq": qq, "kind": kind}
     if uin is not None:
         payload["uin"] = uin
+    if markdown:
+        payload["markdown"] = markdown
+    if button:
+        payload["button"] = button
     try:
         res = await asyncio.to_thread(_post, payload)
     except Exception as e:
@@ -46,12 +54,17 @@ async def notify(subject: str, text: str, *, html: str = "", mail: bool = False,
 
 def notify_sync(subject: str, text: str, *, html: str = "", mail: bool = False,
                 qq: bool = False, uin: int | str | None = None,
-                kind: str = "console") -> tuple[bool, str]:
+                kind: str = "console", markdown: str = "",
+                button: dict | None = None) -> tuple[bool, str]:
     """同步版本，给没有事件循环的调用方（探活、脚本）用。"""
     payload = {"subject": subject, "text": text, "html": html,
                "mail": mail, "qq": qq, "kind": kind}
     if uin is not None:
         payload["uin"] = uin
+    if markdown:
+        payload["markdown"] = markdown
+    if button:
+        payload["button"] = button
     try:
         res = _post(payload)
     except Exception as e:

@@ -8,7 +8,15 @@ import * as smtp from "./smtp"
 
 export type Result = [ok: boolean, note: string]
 
-export type Message = { subject: string; text: string; html?: string; kind?: string }
+export type Message = {
+  subject: string
+  text: string
+  html?: string
+  kind?: string
+  /** 富文本正文与跳转按钮，只有支持它的通道会用（QQ 官方机器人） */
+  markdown?: string
+  button?: { label: string; url: string }
+}
 
 function label(item: Item): string {
   return item.name || item.id
@@ -16,7 +24,7 @@ function label(item: Item): string {
 
 export async function sendVia(item: Item, msg: Message): Promise<Result> {
   if (item.type === "smtp") return smtp.send(item, msg)
-  if (item.type === "qqbot") return qqbot.send(item, msg.text)
+  if (item.type === "qqbot") return qqbot.send(item, msg)
   if (item.type === "onebot") return onebot.send(item, msg.text)
   return [false, `未知通道类型 ${item.type}`]
 }
@@ -53,15 +61,30 @@ async function deliver(family: Family, msg: Message): Promise<Result> {
 export async function notify(
   subject: string,
   text: string,
-  opts: { html?: string; qq?: boolean; mail?: boolean; kind?: string } = {},
+  opts: {
+    html?: string
+    qq?: boolean
+    mail?: boolean
+    kind?: string
+    markdown?: string
+    button?: { label: string; url: string }
+  } = {},
 ): Promise<Record<string, Result>> {
   const families: Family[] = []
   if (opts.mail) families.push("mail")
   if (opts.qq) families.push("qq")
   const out: Record<string, Result> = {}
+  const msg: Message = {
+    subject,
+    text,
+    html: opts.html,
+    kind: opts.kind,
+    markdown: opts.markdown,
+    button: opts.button,
+  }
   await Promise.all(
     families.map(async (family) => {
-      out[family] = await deliver(family, { subject, text, html: opts.html, kind: opts.kind })
+      out[family] = await deliver(family, msg)
     }),
   )
   return out

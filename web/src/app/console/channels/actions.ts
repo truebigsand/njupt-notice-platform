@@ -6,6 +6,7 @@ import { redirect } from "next/navigation"
 import { testItem } from "@/lib/channels"
 import { loadItems, newItem, saveItems } from "@/lib/channels/store"
 import { defOf, type ChannelType } from "@/lib/channels/types"
+import { section } from "@/lib/config"
 import { db } from "@/lib/db"
 import { requireUser } from "@/lib/guard"
 
@@ -75,11 +76,28 @@ export async function testChannel(formData: FormData) {
   await requireUser()
   const which = String(formData.get("which") ?? "all")
   const text = String(formData.get("text") ?? "").trim()
+  const rich = formData.get("rich") === "on"
   const stamp = new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })
   const body = text || `NJUPT 控制台 · 通道测试 ${stamp}`
   const items = await loadItems()
   const targets = which === "all" ? items.filter((item) => item.enabled) : items.filter((item) => item.id === which)
   if (!targets.length) back("没有可测的通道")
+
+  // 富文本测试用一份固定的样子：标题层级、加粗、跳转链接与按钮，一眼能看出渲染效果
+  const board = String(section("notify").board_url ?? "").trim()
+  const markdown = rich
+    ? [
+        "## 📋 富文本测试",
+        "",
+        `**${body}**`,
+        "",
+        "截止 11-14 20:00 · 通知平台",
+        board ? `[打开看板](${board})` : "",
+      ]
+        .filter((line) => line !== "")
+        .join("\n")
+    : ""
+  const button = rich && board ? { label: "打开看板", url: board } : undefined
 
   const parts: string[] = []
   for (const item of targets) {
@@ -87,6 +105,8 @@ export async function testChannel(formData: FormData) {
       subject: `[NJUPT 控制台] 通道测试 ${stamp}`,
       text: body,
       kind: "console",
+      markdown,
+      button,
     })
     await db.channel_tests.create({ data: { channel: item.id, ok, note: note.slice(0, 300) } })
     parts.push(`${item.name || item.id}=${ok ? "成功" : `失败: ${note}`}`)
