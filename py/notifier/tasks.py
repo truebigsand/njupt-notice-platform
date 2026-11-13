@@ -42,6 +42,7 @@ def _line(it) -> str:
 
 
 def _mark(conn, item_id, channel, kind, ok, note="", due_at=None):
+    # note 记的是这一条走了哪条出口（bot / onebot）与回执，成功也留下，事后能查
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO pushes (item_id, channel, kind, due_at, ok, note) VALUES (%s,%s,%s,%s,%s,%s)",
@@ -68,7 +69,7 @@ async def hourly(conn) -> None:
     text = f"📌 通知平台 · {len(rows)} 条新事项\n\n" + "\n\n".join(_line(r) for r in rows)
     ok, note = await push_qq(text)
     for r in rows:
-        _mark(conn, r["id"], "qq", "new", ok, note if not ok else "")
+        _mark(conn, r["id"], "qq", "new", ok, note)
     print(f"[push] 小时合并 {len(rows)} 条 → {'成功' if ok else '失败: ' + note}", flush=True)
 
 
@@ -109,14 +110,14 @@ async def due_reminders(conn) -> None:
                 continue
         left = _left_text(left_h)
         ok, note = await push_qq(f"⏰ {left}\n\n" + _line(it))
-        _mark(conn, it["id"], "qq", kind, ok, note if not ok else "", it["due_at"])
+        _mark(conn, it["id"], "qq", kind, ok, note, it["due_at"])
         if off in mail_offsets:
             mok, mnote = await notify(
                 f"[通知平台] {it['title']} {left}",
                 _line(it).replace("\n   ", "\n"),
                 mail=True, kind="notice",
             )
-            _mark(conn, it["id"], "mail", kind, mok, mnote if not mok else "", it["due_at"])
+            _mark(conn, it["id"], "mail", kind, mok, mnote, it["due_at"])
         print(f"[due] #{it['id']} {kind}（{left}）→ {'成功' if ok else '失败: ' + note}", flush=True)
 
 
@@ -175,7 +176,7 @@ async def digest(conn) -> None:
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO pushes (item_id, channel, kind, ok, note) VALUES (NULL,'qq','digest',%s,%s)",
-            (ok, note if not ok else ""),
+            (ok, note),
         )
     print(f"[digest] {len(items)} 事项 / {len(notes)} 动态 → {'成功' if ok else '失败: ' + note}", flush=True)
 
