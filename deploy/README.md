@@ -7,8 +7,8 @@
 | 路径 | 内容 |
 |---|---|
 | `docker/web.Dockerfile` | 站点镜像：Node + Next standalone |
-| `docker/worker.Dockerfile` | 后台镜像：Python（读报/监测/通知循环/任务 worker） |
-| `deploy/k8s/` | 命名空间、web、worker、三个定时任务（读报 / 监测自检 / 探活）、通知循环 |
+| `docker/worker.Dockerfile` | 后台镜像：Python（采集端、任务 worker、定时作业） |
+| `deploy/k8s/` | 命名空间、web、worker、定时作业（`njupt-jobs`，跑 `schedules` 表里到点的作业） |
 | `deploy/configmaps.sh` | 把 `/opt/njupt/config/config.toml` 同步成 ConfigMap |
 | `deploy/build.sh` | 在 node-b 构建两个镜像并导入 k3s 的 containerd |
 | `deploy/apply.sh` | 在 node-b 替换镜像标签并下发清单 |
@@ -27,7 +27,7 @@ bash deploy/configmaps.sh
 kubectl -n njupt create secret generic njupt-env --from-env-file=/opt/njupt/config/njupt.env --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-`kubectl` 用 `/var/lib/rancher/k3s/bin/k3s kubectl`。
+`kubectl` 用两台节点上的 `/usr/local/bin/kubectl`（k3s 的软链），kubeconfig 由 `deploy/kubeconfig.sh` 选，默认 `/etc/rancher/k3s/k3s.yaml`。
 
 ## 发布
 
@@ -38,7 +38,7 @@ deploy/deploy.sh --check    # 只检查迁移与清单，不构建不下发
 
 `--check` 先核对每个迁移是否都已在库里应用、Secret 与 ConfigMap 是否存在、清单能否通过服务端 dry-run，几秒钟出结果。迁移未应用时发版，运行期会返回 500，所以这项检查排在构建之前。
 
-完整发布的顺序：同步源码到 node-b → 迁移检查 → 按需构建 `njupt-web`/`njupt-worker` → 分发到两台 containerd → 下发清单并等就绪。
+完整发布的顺序：同步源码到 node-b → 本机跑数据库迁移 → 清单 dry-run → 按需构建 `njupt-web`/`njupt-worker` → 分发到两台 containerd → 下发清单并等就绪。
 
 只有 `web/`、`py/`、`docker/` 或 `.dockerignore` 变了才会重建镜像。只改清单或文档时沿用集群里已有的镜像标签，不触发滚动重启。这种情况下集群里的镜像标签会落后于提交号，两者内容相同。
 
@@ -59,7 +59,7 @@ web 侧的 `lib/db-failover.ts` 每 10 秒探测两台库的 `pg_is_in_recovery(
 
 ## 任务队列
 
-web 只负责投递：`task_queue` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，通知循环会判失败。
+web 只负责投递：`task_queue` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，由定时作业里的一轮过期处理判失败。
 
 ## 主库故障切换（promote）
 
@@ -78,20 +78,27 @@ sudo -u root psql -U root -p 5432 -d njupt -c "ALTER DATABASE njupt REFRESH COLL
 sudo -u root psql -U root -p 5432 -d njupt -c "REINDEX DATABASE njupt"
 
 # 4. 验证：web 日志的 [db] active 仍为 standby（此时 node-a 是主库），
-#    worker/notifier/采集端靠多主机自动重连到 node-a，
+#    worker/定时作业/采集端靠多主机自动重连到 node-a，
 #    往 task_queue 投一条任务应能 done。
 ```
 
 node-b 恢复后要重建为从库（`pg_basebackup`），不要把它原来的实例直接当主库启动。切换会丢异步复制最后几个事务，属预期。
 
-## 定时任务
+## 定时作业
 
-`njupt-reading` 与 `njupt-monitor` 每 5 分钟各跑一次，`njupt-watchdog` 每 2 分钟跑一次。三者的超时上限都短于各自的调度间隔，超时的那轮不会压住下一轮。手动触发：
+`njupt-jobs` 每 2 分钟起一个 Pod，跑 `schedules` 表里这一分钟到点的作业（读报、到期提醒、小时合并、日报、过期清理、链路自检、探活），跑完退出。单个作业的超时写在表里的 `deadline_sec`，超时只影响它自己，同轮其他作业照常。
 
 ```bash
-kubectl -n njupt create job --from=cronjob/njupt-reading reading-manual
-kubectl -n njupt create job --from=cronjob/njupt-watchdog watchdog-manual
+kubectl -n njupt get cronjob njupt-jobs
+kubectl -n njupt get jobs                          # 最近几轮执行实例
+kubectl -n njupt logs job/<job 名> --tail=50       # 单轮日志
+
+# 手动触发某一轮，或只跑一个作业（不看 cron）
+kubectl -n njupt create job --from=cronjob/njupt-jobs jobs-manual
+kubectl -n njupt exec deploy/njupt-worker -- python3 -m jobs --job reading
 ```
+
+调度表本身在库里：`select name, cron, last_ok, last_finished_at from schedules order by name`。加一个作业是插一行 + 写一个函数，不改 k8s 清单。
 
 ## 回滚
 
@@ -100,7 +107,6 @@ git revert <commit>
 # 只回滚工作负载，不删命名空间、不碰 ConfigMap/Secret
 kubectl -n njupt rollout undo deploy/njupt-web
 kubectl -n njupt rollout undo deploy/njupt-worker
-kubectl -n njupt rollout undo deploy/njupt-notifier
 ```
 
 要回到更早的版本就用对应镜像 tag 重新渲染清单；`deploy/apply.sh` 会跳过 `20-secret.example.yaml`，手工 `kubectl apply -f deploy/k8s/` 不会。

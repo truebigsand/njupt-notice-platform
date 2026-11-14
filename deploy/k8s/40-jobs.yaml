@@ -1,9 +1,10 @@
-# 定时任务：每 2 分钟一轮，跑 schedules 表里到点的作业（读报 / 提醒 / 日报 / 自检 / 探活）。
-# 加一个定时任务只改表，不改这份清单；作业之间互不调用，单作业超时由表里的 deadline_sec 控制。
+# 定时作业：每 2 分钟一轮，跑 schedules 表里到点的作业（读报 / 提醒 / 日报 / 自检 / 探活）。
+# 与 njupt-worker 并列：这个等时间，那个等队列。加一个定时作业只改表，不改这份清单；
+# 作业之间互不调用，单作业超时由表里的 deadline_sec 控制。
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: njupt-runner
+  name: njupt-jobs
   namespace: njupt
   labels:
     app.kubernetes.io/part-of: njupt
@@ -39,10 +40,10 @@ spec:
             runAsGroup: 1000
             runAsNonRoot: true
           containers:
-            - name: runner
+            - name: jobs
               image: njupt-worker:REPLACE
               imagePullPolicy: IfNotPresent
-              command: ["python3", "-m", "jobs.runner", "--once"]
+              command: ["python3", "-m", "jobs", "--once"]
               workingDir: /app/py
               envFrom:
                 - secretRef:

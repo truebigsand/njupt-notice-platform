@@ -5,7 +5,7 @@
 set -euo pipefail
 TAG=${1:?usage: apply.sh <tag> [--check]}
 CHECK_ONLY=${2:-}
-K=/var/lib/rancher/k3s/bin/k3s
+K=${K:-k3s}
 
 cd "$(dirname "$0")/.."
 . deploy/kubeconfig.sh

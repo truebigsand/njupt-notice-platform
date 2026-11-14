@@ -47,8 +47,8 @@ async def job(conn) -> dict:
     ok, note = await notify(
         "[监测] 探活上报中断",
         f"控制台已有 {age_min} 分钟没收到探活结果，最后一次是 {last}。\n"
-        "查集群里的定时任务：kubectl -n njupt get cronjob njupt-runner，"
-        "最近几次执行看 kubectl -n njupt get jobs | grep runner，"
+        "查集群里的定时作业：kubectl -n njupt get cronjob njupt-jobs，"
+        "最近几次执行看 kubectl -n njupt get jobs，"
         "单次日志看 kubectl -n njupt logs job/<job 名>。",
         mail=True, kind="notice",
     )

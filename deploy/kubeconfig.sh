@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 统一找可用的 kubeconfig：/etc/rancher/k3s/k3s.yaml 是环境迁移留下的软链，可能断；
-# 断了就退回 k3s 数据目录里的 admin.kubeconfig。被其它脚本 source。
-K=${K:-/var/lib/rancher/k3s/bin/k3s}
+# 统一找可用的 kubeconfig：k3s 已装成系统级（/usr/local/bin/k3s），默认用
+# /etc/rancher/k3s/k3s.yaml；读不到就退回旧数据目录里的 admin.kubeconfig。被其它脚本 source。
+K=${K:-k3s}
 K3S_DATA_DIR=${K3S_DATA_DIR:-/var/lib/rancher/k3s}
 
 resolve_kubeconfig() {

@@ -128,7 +128,7 @@ metadata:
     app.kubernetes.io/part-of: njupt
 spec:
   type: ClusterIP
-  # 集群内调用（notifier、worker）用这个：跨节点也能打到，滚动发布会有一段单副本
+  # 集群内调用（定时作业、worker）用这个：跨节点也能打到，滚动发布会有一段单副本
   internalTrafficPolicy: Cluster
   selector:
     app.kubernetes.io/name: njupt-web

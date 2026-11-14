@@ -14,9 +14,8 @@
 - `web/`：Next.js 应用，包含页面、接口、认证与数据访问
 - `py/njupt/`：Python 共享库，配置加载、数据库连接、通知转发、任务队列
 - `py/collector/`：采集端。连 OneBot 协议端收群消息，抽成事项后入库，同时执行看板下发的采集任务
-- `py/notifier/`：推送循环。到期提醒、小时合并、每日摘要、过期清理、采集端与推送出口的健康检查
 - `py/worker/`：任务队列消费者，执行读报的预览与发送
-- `py/jobs/`：定时任务。`reading` 出读报，`monitor` 在探活结果停止更新时补告警
+- `py/jobs/`：定时作业。`python3 -m jobs` 按 `schedules` 表把到点的作业跑一轮：读报、到期提醒、日报、过期清理、链路自检、探活
 - `docker/`：两个镜像的构建文件（`njupt-web` 只有 Node，`njupt-worker` 是 Python）
 - `deploy/`：k8s 清单与发布脚本，见 `deploy/README.md`
 
@@ -39,16 +38,18 @@ cd py
 uv sync
 export NJUPT_CONFIG_DIR=../notice   # 指向含 config.toml 的目录
 python -m collector          # 采集端
-python -m notifier           # 推送循环
 python -m worker             # 任务消费者
-python -m jobs.reading --once # 读报一轮
+python -m jobs --once        # 定时作业跑一轮（到点才动手）
+python -m jobs --job reading # 只跑指定作业，不看 cron
+python -m jobs --list        # 打印调度表与上次结果
+python -m jobs.reading --once # 读报一轮（绕开调度表）
 python -m jobs.watchdog --once  # 探活一轮
 ```
 
 ## 约定
 
 - 数据库是单个 `njupt` 库，表结构以 `web/prisma/schema.prisma` 为准，client 生成到 `web/src/generated/prisma`（不入库）。改表的流程：写 `web/prisma/migrations/<时间戳>_<名字>/migration.sql`（可用 `npx prisma migrate diff --from-url <DSN> --to-schema-datamodel prisma/schema.prisma --script` 生成），然后用 `DATABASE_URL_MIGRATE` 那个连接串执行 `npx prisma migrate deploy`（应用账号没有建表权限）；发布脚本会核对每个迁移是否已应用，没跑完就发版会直接停下。`0_init` 是线上基线
-- 表名不带域前缀，名字自己说明装的是什么：事项是 `items`/`item_sources`/`item_files`/`pushes`，读报是 `articles`/`sends`，探活是 `probe_status`，任务队列是 `task_queue`
+- 表名不带域前缀，名字自己说明装的是什么：事项是 `items`/`item_sources`/`item_files`，投递账本是 `deliveries`，读报是 `articles`/`sends`，探活是 `probe_status`，任务队列是 `task_queue`
 - schema 里声明了 `binaryTargets = ["native", "debian-openssl-3.0.x"]`：在 Windows 上开发、在 Debian 上运行，少了这一行线上会报找不到查询引擎
 - 登录只有 Authentik 一条路径（Auth.js，JWT 会话 30 天）；控制台全部页面需要登录，看板的读页面公开、写操作需要登录
 - 机器接口 `/api/notify` 用内部令牌，不经过 Auth.js。探活结果由集群里的定时任务直接写表，不走上报接口

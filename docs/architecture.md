@@ -13,13 +13,26 @@
 
 `web/` 保持独立，Next.js 的 `app/` 路由约定优先，强行套业务域目录会破坏框架语义。
 
+## 进程入口与命名
+
+一个包就是一个部署单元，包名同时是心跳组件名：
+
+| 包 | 入口 | 部署单元 | 心跳组件 | 等什么 |
+|---|---|---|---|---|
+| `py/collector/` | `python3 -m collector` | 笔记本上的进程 | `collector` | QQ 消息 |
+| `py/worker/` | `python3 -m worker` | Deployment `njupt-worker` | `worker` | `task_queue` 里的活 |
+| `py/jobs/` | `python3 -m jobs --once` | CronJob `njupt-jobs`（`*/2`） | `jobs` | `schedules` 表到点 |
+
+`jobs` 与 `worker` 的差别就是最后一列：worker 等队列（人点按钮下发），jobs 等时间（表到点）。两边都在执行 Python 任务，但触发源与生命周期不同——worker 常驻轮询，jobs 每次起一个 Pod 跑完退出。
+
+两个名字不再使用：`notifier`（原常驻推送循环，已解散进 `jobs` 的作业）、`runner`（原 `jobs/runner.py`；runner 在 CI 语境里指常驻等活的进程，与本项目相反）。
+
 ## 文件按什么拆
 
 判断依据只有一条：文件里是不是有两条互不相关的触发路径，或两套互不依赖的逻辑。不看行数。
 
 - `collector/collector.py` 从 930 行拆成三份：`store.py` 管去重匹配与事务落库，`executor.py` 管响应看板下发的任务，`collector.py` 只管 WS 收消息到交给落库。拆 `store.py` 是为了让依赖单向——两个调它，它谁也不调回去
-- `jobs/reading.py` 拆出 `reading_parse.py`：正文抽取是纯函数，不碰网络和数据库
-- `notifier/tasks.py` 约 230 行没有拆：四个定时任务互不调用，拆开后共享的 `_mark`、`_line` 反而要被 import 四处
+- `jobs/reading.py` 拆出 `reading_parse.py`（正文抽取，纯函数）与 `reading_notice.py`（把文章切成内容块，版式由控制台渲染）；留下的是抓取编排与发送
 - `store.save()` 单个函数 181 行没有拆：去重、相似度匹配、合并来源、更新状态、写附件必须一次原子完成，拆开只能靠传五六个中间结果
 
 ## 表名为什么没有前缀
@@ -28,11 +41,12 @@
 
 | 业务 | 表 |
 |---|---|
-| 事项 | `items` `item_sources` `item_files` `pushes` `digest_notes` |
+| 事项 | `items` `item_sources` `item_files` `digest_notes` |
+| 投递 | `deliveries` |
 | 群与采集 | `groups` `inbox` `gaps` `heartbeats` |
 | 读报 | `articles` `sends` |
-| 探活 | `probe_status` `channel_tests` |
-| 平台 | `task_queue` `settings` `events` `llm_usage` |
+| 探活 | `probe_status` |
+| 平台 | `task_queue` `settings` `events` `llm_usage` `schedules` |
 
 两处刻意保留区分：探活结果叫 `probe_status` 而不是 `monitor_status`，避免和页面上的「监测」混淆；任务队列叫 `task_queue` 而不是 `job_queue`，避免和 k8s 的 Job 混淆。
 
@@ -53,15 +67,15 @@ Prisma 的 model 名和表名一致，所以 schema 里只在名字不同时才�
 `notifier` 那个常驻循环、`reading`/`monitor`/`watchdog` 三个 CronJob 曾经是四种调度实现（60 s / 120 s / 300 s / 120 s，各自在函数体里判时间）。现在只有一处：
 
 - `schedules` 表一行一个作业：cron、单作业超时、上次结果。
-- `py/jobs/runner.py` 由**唯一一个** CronJob 每 2 分钟拉起一次，查表拿到点的作业，并发跑，各自用 `pg_try_advisory_lock` 防重入。
+- `py/jobs/__main__.py`（`python3 -m jobs`）由**唯一一个** CronJob 每 2 分钟拉起一次，查表拿到点的作业，并发跑，各自用 `pg_try_advisory_lock` 防重入。
 - 作业本体是无状态函数 `async def name(conn) -> dict`，接一条连接、返回结果，不管自己什么时候被调用。
 
 两条规矩：
 
-1. **cron 的粒度必须落在 runner 的 2 分钟栅格上**（偶数分钟）。写 `*/5` 会永远碰不上。
+1. **cron 的粒度必须落在 2 分钟栅格上**（偶数分钟）。写 `*/5` 会永远碰不上。
 2. 「这一轮该不该发」的业务窗口留在作业里（21:00 之后才发日报、55 分钟内不重复合并、10 分钟重试）。调度回答「什么时候轮到」，作业回答「这一轮要不要发」，两者不是一回事。
 
-加一个定时任务 = 插一行 `schedules` + 写一个函数 + 在 `jobs/runner.py` 的 `JOBS` 里登记。不需要改 k8s 清单。
+加一个定时作业 = 插一行 `schedules` + 写一个函数 + 在 `jobs/__main__.py` 的 `JOBS` 里登记。不需要改 k8s 清单。
 
 ## 通知内容：Python 只说「发什么」，TS 决定「长什么样」
 

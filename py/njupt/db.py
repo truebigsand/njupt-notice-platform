@@ -12,10 +12,11 @@ from .config import DB_DSN
 JOB_CHANNEL = "njupt_job"
 
 # 组件名是稳定标识：进程按名字上报心跳，判活读 heartbeats 里该行自报的阈值。
+# 命名规则：包名 = 部署单元 = 组件名（collector 无 k8s 资源，worker / jobs 各对应一个）。
 # 这里只放显示名，新增组件要同时在 heartbeats 里有一行（见 migration）。
 COMPONENTS = {
     "collector": "采集端",
-    "runner": "定时任务",
+    "jobs": "定时作业",
     "worker": "任务 worker",
     "reading": "读报",
     "monitor": "自检",

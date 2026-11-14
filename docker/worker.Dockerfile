@@ -1,4 +1,4 @@
-# 后台镜像：采集端 / 读报 / 探活 / 通知循环 / 任务 worker（不含 Next）
+# 后台镜像：采集端 / 任务 worker / 定时作业（不含 Next）
 # 构建上下文是仓库根目录：docker build -f docker/worker.Dockerfile -t njupt-worker:<tag> .
 FROM python:3.13-slim
 

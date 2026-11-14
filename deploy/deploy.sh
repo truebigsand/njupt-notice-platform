@@ -6,8 +6,10 @@
 set -euo pipefail
 NODE_A=${NODE_A:-root@192.0.2.10}
 NODE_B=${NODE_B:-root@192.0.2.20}
-CTR_BM1=/var/lib/homelab/inputs/k3s
-CTR_BM2=/var/lib/rancher/k3s/bin/k3s
+# 两台节点上 k3s 已装成系统级（/usr/local/bin/k3s，kubectl 与 ctr 都是它的软链），
+# 不再用仓库外那份按日期打包的副本。
+CTR_BM1=${CTR_BM1:-/usr/local/bin/k3s}
+CTR_BM2=${CTR_BM2:-/usr/local/bin/k3s}
 cd "$(dirname "$0")/.."
 
 TAG=$(git rev-parse --short HEAD)
@@ -45,7 +47,7 @@ if [ "$CHECK" = "--check" ]; then
 fi
 
 # 只在代码真的变了时才重建镜像：只改清单或文档的发布，直接打新标签复用上一版内容
-CURRENT=$(ssh "$NODE_B" ". /root/njupt-build/deploy/kubeconfig.sh >/dev/null 2>&1 || true; $CTR_BM2 kubectl --kubeconfig /var/lib/rancher/k3s/server/cred/admin.kubeconfig -n njupt get deploy njupt-web -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null | sed 's/.*://'")
+CURRENT=$(ssh "$NODE_B" ". /root/njupt-build/deploy/kubeconfig.sh >/dev/null 2>&1 || true; kubectl -n njupt get deploy njupt-web -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null | sed 's/.*://'")
 NEED_BUILD=1
 if [ -n "$CURRENT" ] && git cat-file -e "$CURRENT^{commit}" 2>/dev/null; then
   if [ "$CURRENT" = "$TAG" ]; then
@@ -71,7 +73,7 @@ if [ "$NEED_BUILD" = "1" ]; then
   done
   DEPLOY_TAG=$TAG
 else
-  # 内容没变就不换镜像标签：换了会让三个 deployment 全部重新滚动，白白多等几分钟
+  # 内容没变就不换镜像标签：换了会让两个 deployment 全部重新滚动，白白多等几分钟
   DEPLOY_TAG=$CURRENT
 fi
 

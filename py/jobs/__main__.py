@@ -1,7 +1,6 @@
-"""定时任务入口：一轮把所有到点的作业并发跑掉，也可以指定一个作业手动跑。
+"""定时作业入口：一轮把所有到点的作业并发跑掉，也可以指定一个作业手动跑。
 
-原来 notifier 是常驻循环、reading / monitor / watchdog 各是一个 CronJob，
-四种「什么时候跑」的实现现在收敛成 schedules 表里的几行。
+和 `python3 -m worker` 并列：worker 等队列（页面点击下发），这里等时间（schedules 表到点）。
 作业之间互不调用，一个作业抛异常不影响同轮其他作业。
 """
 
@@ -33,7 +32,7 @@ async def run_once() -> list[dict]:
     """跑一轮：查表 → 并发执行 → 各自写回。没有到点的作业就什么都不做。"""
     conn = db.connect()
     try:
-        db.beat(conn, "runner")
+        db.beat(conn, "jobs")
         plan = [row for row in schedule.due(conn) if row["name"] in JOBS]
     finally:
         conn.close()
