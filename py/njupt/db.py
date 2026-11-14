@@ -43,11 +43,18 @@ def connect() -> psycopg.Connection:
     )
 
 
-def beat(conn, component: str, bot_uin=None, connected: bool = True, note: str = "") -> None:
+def beat(conn, component: str, *, bot_uin=None, connected: bool = True, note: str = "") -> None:
     """心跳：一个组件一行，按名字上报，id 只是在表里排顺序。
 
+    component 必须在 COMPONENTS 里登记：名字写错、或者调用方还按老签名的位置传参，
+    在这里就直接报错，不要拖到数据库报一个 bigint 类型错。
     connected=False 时记下从什么时候开始断的，恢复后清空——断线时长要靠它算。
     """
+    if component not in COMPONENTS:
+        raise ValueError(
+            f"未知组件 {component!r}：先加到 njupt.db.COMPONENTS，"
+            f"并在 heartbeats 里有一行（见 prisma migration）"
+        )
     with conn.cursor() as cur:
         cur.execute(
             """INSERT INTO heartbeats

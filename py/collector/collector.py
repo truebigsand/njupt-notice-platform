@@ -326,7 +326,8 @@ async def beats() -> None:
         try:
             if conn is None or conn.closed:
                 conn = await asyncio.to_thread(db.connect)
-            await asyncio.to_thread(db.beat, conn, "collector", BOT_UIN, CONN is not None)
+            await asyncio.to_thread(db.beat, conn, "collector",
+                                    bot_uin=BOT_UIN, connected=CONN is not None)
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -480,7 +481,8 @@ async def consume() -> None:
                     if ev.get("echo") == "who":
                         BOT_UIN = (ev.get("data") or {}).get("user_id")
                         print(f"[ws] 机器人 {BOT_UIN}", flush=True)
-                        await asyncio.to_thread(db.beat, conn, "collector", BOT_UIN, True)
+                        await asyncio.to_thread(db.beat, conn, "collector",
+                                                bot_uin=BOT_UIN, connected=True)
                         continue
                     if ev.get("post_type") == "message" and ev.get("message_type") == "group":
                         if conn is None or conn.closed:
