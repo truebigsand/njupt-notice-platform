@@ -53,7 +53,7 @@ export default async function NoticeBoardPage(props: {
         <CardHeader>
           <CardTitle>运行状态</CardTitle>
           <CardDescription>
-            采集端与通知调度的心跳，以及近 24 小时的采集缺口。
+            采集端与各定时任务的心跳，以及近 24 小时的采集缺口。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

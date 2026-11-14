@@ -32,7 +32,7 @@ export default async function ReadingPage(props: { searchParams: Promise<{ msg?:
       <Card>
         <CardHeader>
           <CardTitle>推送设置</CardTitle>
-          <CardDescription>每天到点自动抓取一篇并发出；失败每 10 分钟重试，当天到 23:55 仍未发出会发一封告警邮件。</CardDescription>
+          <CardDescription>每天到点自动抓取一篇并发出；失败每 10 分钟重试，当天到 23:50 仍未发出会发一封告警邮件。</CardDescription>
         </CardHeader>
         <CardContent>
           <form action={saveReading} className="space-y-4">

@@ -24,7 +24,7 @@ def _heartbeat_loop() -> None:
     while True:
         try:
             with db.connect() as conn:
-                db.beat(conn, 3, "任务 worker", note=CURRENT)
+                db.beat(conn, "worker", note=CURRENT)
         except Exception as e:
             print(f"[worker] 心跳失败 {type(e).__name__}: {e}", flush=True)
         time.sleep(HEARTBEAT_SECONDS)

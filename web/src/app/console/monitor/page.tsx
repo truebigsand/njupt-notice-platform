@@ -103,7 +103,7 @@ export default async function MonitorPage() {
             {stale ? (
               <p className="text-destructive">
                 超过 {STALE_MIN} 分钟没有新的探活数据，上面是 {fmt(checkedAt)} 的旧结果，不代表此刻状态。
-                查任务用 <code className="rounded bg-muted px-1 py-0.5 text-xs">kubectl -n njupt get cronjob njupt-watchdog</code>
+                查任务用 <code className="rounded bg-muted px-1 py-0.5 text-xs">kubectl -n njupt get cronjob njupt-runner</code>
             ，单次日志用 <code className="rounded bg-muted px-1 py-0.5 text-xs">kubectl -n njupt logs job/&lt;名字&gt;</code>。
               </p>
             ) : bad.length > 0 ? (
