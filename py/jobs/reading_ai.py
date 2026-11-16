@@ -7,6 +7,7 @@ import os
 
 import httpx
 
+from njupt import db
 from njupt.config import CFG
 
 SYS = """你在给一名中国大学生准备英文外刊的精读材料。输入是一篇 China Daily 的文章（标题、板块、正文）。
@@ -14,7 +15,7 @@ SYS = """你在给一名中国大学生准备英文外刊的精读材料。输�
 - 英文摘要总长 50 到 100 个单词，分三部分：intro 用一句话说清这篇文章讲了什么；detail 交代关键事实、数据与论点；comment 给出你的评价或评论，观点要明确、能引发讨论。
 - 中文摘要同样是这三部分，与英文一一对应。中文不必逐句直译英文，但要覆盖同样的信息。
 要求：
-- 英文必须在 50 到 100 词之间，宁可写满细节也不要少于 50 词，超过 100 词就是不合格。
+- 英文按句控制长度：intro 一句约 15 词，detail 三到四句合计约 55 词，comment 一句约 20 词，总共约 90 词。超过 100 词就是不合格。
 - 只写文章里出现过的事实，不要编造数据、引语或背景。
 - comment 针对文章本身的观点、论证或写法，不要写成空泛的「很有意义」。
 - 不要输出标题、编号、markdown 或任何解释文字。
@@ -23,7 +24,18 @@ SYS = """你在给一名中国大学生准备英文外刊的精读材料。输�
 {"en":{"intro":"","detail":"","comment":""},"zh":{"intro":"","detail":"","comment":""}}"""
 
 MAX_INPUT = 8000
-ATTEMPTS = 2
+ATTEMPTS = 3
+WORDS_MIN, WORDS_MAX = 50, 100
+# 结构完整、只是词数越界时，离区间这么近就照用：缺一段摘要比多写二十个词糟糕得多
+WORDS_TOLERANCE = 30
+
+
+def _distance(words: int) -> int:
+    if words < WORDS_MIN:
+        return WORDS_MIN - words
+    if words > WORDS_MAX:
+        return words - WORDS_MAX
+    return 0
 
 
 def _cfg() -> dict:
@@ -70,12 +82,17 @@ def _words(text: str) -> int:
 
 
 async def summarize(art: dict) -> tuple[dict, dict]:
-    """返回 (摘要, usage)。英文词数不合规时重试一次，仍不合规则抛异常。"""
+    """返回 (摘要, usage)。
+
+    英文词数不在 50–100 时重试，提示里给出具体目标词数；几轮下来仍越界，
+    只要结构完整就取最接近区间的一份照用，另记一条事件——摘要缺一段比词数不准更糟。
+    """
     cfg = _cfg()
     article = f"标题：{art.get('title', '')}\n板块：{art.get('section', '')}\n\n{art.get('body', '')}"[:MAX_INPUT]
     headers = {"Authorization": f"Bearer {os.environ['DEEPSEEK_API_KEY']}"}
     note = ""
     usage: dict = {}
+    fallback: tuple[dict, dict, int] | None = None
     async with httpx.AsyncClient(timeout=cfg["timeout_sec"]) as client:
         for _ in range(ATTEMPTS):
             messages = [{"role": "system", "content": SYS}, {"role": "user", "content": article}]
@@ -103,9 +120,21 @@ async def summarize(art: dict) -> tuple[dict, dict]:
                 note = "上一次不是合法 JSON，请只输出约定的 JSON 结构。"
                 continue
             en_words = _words(" ".join(summary["en"].values()))
-            if 50 <= en_words <= 100:
+            if WORDS_MIN <= en_words <= WORDS_MAX:
                 return summary, usage
-            note = f"上一次英文摘要 {en_words} 词，不符合 50 到 100 词的要求，请重写。"
+            if fallback is None or _distance(en_words) < _distance(fallback[2]):
+                fallback = (summary, usage, en_words)
+            if en_words > WORDS_MAX:
+                note = (f"上一次英文摘要 {en_words} 词，超标了。压到 90 词左右："
+                        "detail 只留最关键的两三条事实，comment 一句话收住，不要删掉任何一部分。")
+            else:
+                note = (f"上一次英文摘要只有 {en_words} 词，太短。补到 80 词左右："
+                        "detail 补足关键事实与数据，不要注水。")
+    if fallback is not None and _distance(fallback[2]) <= WORDS_TOLERANCE:
+        summary, usage, en_words = fallback
+        db.event("warn", "reading",
+                 f"英文摘要 {en_words} 词，超出 {WORDS_MIN}–{WORDS_MAX} 词，按内容采用（差 {_distance(en_words)} 词）")
+        return summary, usage
     raise ValueError(note or "摘要生成失败")
 
 
