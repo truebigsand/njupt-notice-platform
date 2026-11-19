@@ -29,6 +29,10 @@ const PUSH_KINDS: Record<string, string> = {
   console: "控制台测试",
   item: "事项通知",
   reading: "读报推送",
+  // 读报的 sends.kind 与上面的投递类型共用这一个映射
+  daily: "每日推送",
+  manual: "手动发送",
+  alert: "未发出告警",
 }
 
 const kindLabel = (table: Record<string, string>, value: string) => table[value] ?? "其他"
