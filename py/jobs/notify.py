@@ -89,8 +89,12 @@ async def due(conn) -> dict:
         with conn.cursor() as cur:
             # 同一档同一截止只发一次：改期后 due_at 变了，才会重新提醒；
             # 改说明文字、被同一条消息再次并单都不影响。发失败的不算数，30 分钟后重试。
+            # 差 1 秒以内算同一档：账本里的 due_at 由控制台按 ISO 毫秒写入，
+            # 用等值比较会被微秒精度差漏掉，退化成每 30 分钟重发。
             cur.execute(
-                """SELECT 1 FROM deliveries WHERE item_id = %s AND kind = %s AND due_at IS NOT DISTINCT FROM %s
+                """SELECT 1 FROM deliveries
+                   WHERE item_id = %s AND kind = %s AND due_at IS NOT NULL
+                     AND abs(extract(epoch FROM (due_at - %s::timestamptz))) < 1
                      AND (ok OR sent_at > now() - interval '30 minutes') LIMIT 1""",
                 (it["id"], kind, it["due_at"]),
             )
