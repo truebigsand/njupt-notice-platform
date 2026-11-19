@@ -38,7 +38,11 @@ export async function alerts(take: number) {
   })
 }
 
-/** 模型消耗：本月合计 + 最近每日明细。 */
+/** 模型消耗：本月合计 + 最近每日明细。
+ *
+ * 分隔按北京时间算：数据库会话默认 Etc/UTC，直接 date_trunc('day', ts) 会把
+ * 00:00–08:00 的调用记到前一天、月初那 8 小时算进上个月。
+ */
 export async function llmStats(): Promise<{
   month: Record<string, unknown>
   days: Array<Record<string, unknown>>
@@ -48,9 +52,11 @@ export async function llmStats(): Promise<{
       SELECT coalesce(sum(cost_yuan), 0) AS cost, count(*) AS calls,
              coalesce(sum(prompt_tokens), 0) AS pin, coalesce(sum(output_tokens), 0) AS pout,
              coalesce(sum(messages_in), 0) AS msgs, coalesce(sum(items_found), 0) AS found
-      FROM llm_usage WHERE ts >= date_trunc('month', now())`,
+      FROM llm_usage
+      WHERE (ts at time zone 'Asia/Shanghai') >= date_trunc('month', now() at time zone 'Asia/Shanghai')`,
     db.$queryRaw<Array<Record<string, unknown>>>`
-      SELECT to_char(date_trunc('day', ts)::date, 'YYYY-MM-DD') AS d, count(*) AS calls,
+      SELECT to_char(date_trunc('day', ts at time zone 'Asia/Shanghai')::date, 'YYYY-MM-DD') AS d,
+             count(*) AS calls,
              sum(prompt_tokens) AS pin, sum(output_tokens) AS pout, sum(cost_yuan) AS cost
       FROM llm_usage GROUP BY 1 ORDER BY 1 DESC LIMIT 14`,
   ])
