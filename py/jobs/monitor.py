@@ -12,7 +12,7 @@ import sys
 from datetime import datetime, timezone
 
 from njupt import db
-from njupt.notify import notify
+from njupt.notify import notify, quiet_now
 
 STALE_MIN = 15          # 超过这么久没有上报，认为探活端失联
 ALERT_EVERY_MIN = 60    # 失联告警最多每小时一条
@@ -42,6 +42,9 @@ async def job(conn) -> dict:
         if cur.fetchone():
             return {"action": "idle", "ok": True, "note": "冷却中，本小时已告警"}
 
+    if quiet_now():
+        return {"action": "idle", "ok": True,
+                "note": f"免打扰时段，探活中断 {(age or 0) // 60} 分钟暂不告警"}
     age_min = (age or 0) // 60
     last = at.astimezone().strftime("%m-%d %H:%M") if at else "从未收到"
     ok, note = await notify(

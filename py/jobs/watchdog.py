@@ -19,7 +19,7 @@ import psycopg
 
 from njupt import db
 from njupt.config import DB_DSN
-from njupt.notify import notify_sync
+from njupt.notify import QUIET_TEXT, notify_sync, quiet_now
 
 DOWN_GRACE_MIN = 3        # 故障持续超过该分钟数才报，避免抖动误报
 REALERT_MIN = 60          # 持续故障每 60 分钟提醒一次
@@ -108,6 +108,7 @@ def run_once() -> int:
     try:
         state = load_state(conn)
         now = datetime.now().astimezone()
+        quiet = quiet_now()
         alerts: list[str] = []
         for t in TARGETS:
             name = t["name"]
@@ -118,7 +119,8 @@ def run_once() -> int:
                 if was_ok is False:
                     started = prev.get("since") or now
                     down_min = int((now - started).total_seconds() / 60)
-                    alerts.append(f"[恢复] {name}：已恢复（故障持续 {down_min} 分钟）")
+                    if not quiet:
+                        alerts.append(f"[恢复] {name}：已恢复（故障持续 {down_min} 分钟）")
                     save_state(conn, name, True, note, now, None)
                 else:
                     save_state(conn, name, True, note, prev.get("since") or now, None)
@@ -130,8 +132,11 @@ def run_once() -> int:
             if down_min >= DOWN_GRACE_MIN:
                 fresh = alerted is None or (now - alerted).total_seconds() > REALERT_MIN * 60
                 if fresh:
-                    alerts.append(f"[故障] {name}：已持续 {int(down_min)} 分钟（{note}）")
-                    alerted = now
+                    if quiet:
+                        alerted = None   # 免打扰时段：不发也不记账，等时段结束再报
+                    else:
+                        alerts.append(f"[故障] {name}：已持续 {int(down_min)} 分钟（{note}）")
+                        alerted = now
             save_state(conn, name, False, note, since, alerted)
         # 目标清单里删掉的名字不再留着
         keep = {t["name"] for t in TARGETS}
@@ -140,6 +145,9 @@ def run_once() -> int:
     finally:
         conn.close()
 
+    if quiet:
+        print(f"免打扰时段（{QUIET_TEXT}）：本轮探活照跑，告警不发", flush=True)
+        return 0
     if not alerts:
         print("无变化")
         return 0
