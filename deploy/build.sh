@@ -4,7 +4,7 @@
 set -euo pipefail
 TAG=${1:?usage: build.sh <tag> [src]}
 SRC=${2:-/root/njupt-build}
-K=/var/lib/rancher/k3s/bin/k3s
+K=${K:-k3s}
 
 cd "$SRC"
 docker build -f docker/web.Dockerfile -t "njupt-web:$TAG" .

@@ -87,7 +87,7 @@ Prisma 的 model 名和表名一致，所以 schema 里只在名字不同时才�
 
 标题、截止时间、群名由 `web/src/lib/channels/expand.ts` 按 id 补齐，渲染只有 `channels/notice.ts` 一处。读报这类长文用 `sections`（lead / para / quote / image 块）传内容，HTML 由同一个渲染器拼。
 
-`kind: "raw"`（调用方直接给 HTML）已经关掉：曾经读报在 Python 里拼卡片，邮件版式有两份真源，改一次样式要改两个语言。
+读报不再在 Python 里拼卡片，邮件版式只有 `channels/notice.ts` 一份。`kind: "raw"` 仍保留，但只给纯文本告警用（`html` 恒为空）：读报与事项提醒都不再走它，改样式只改一个语言。
 
 ## 投递账本只有一张表
 
