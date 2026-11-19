@@ -80,12 +80,17 @@ async def run(name: str, fn, deadline_sec: int = 240) -> dict:
             ok, note = False, f"超过 {deadline_sec}s 未结束"
         except Exception as e:  # 作业自己的异常不外抛，否则一轮里其他作业被拖掉
             ok, note = False, f"{type(e).__name__}: {e}"
-        with conn.cursor() as cur:
-            cur.execute(
-                "UPDATE schedules SET last_finished_at = now(), last_ok = %s WHERE name = %s",
-                (ok, name),
-            )
-            cur.execute("SELECT pg_advisory_unlock(hashtext(%s))", (f"schedule:{name}",))
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE schedules SET last_finished_at = now(), last_ok = %s WHERE name = %s",
+                    (ok, name),
+                )
+                cur.execute("SELECT pg_advisory_unlock(hashtext(%s))", (f"schedule:{name}",))
+        except Exception as e:
+            # 作业被超时打断时这条连接可能已经不可用；结果照常返回，
+            # 锁由下面的 close() 释放（advisory lock 是会话级的）
+            note = f"{note}（记账失败 {type(e).__name__}）"
         return {"name": name, "ok": ok, "note": note[:200],
                 "seconds": round(time.monotonic() - started, 1)}
     finally:

@@ -38,9 +38,16 @@ async def run_once() -> list[dict]:
         conn.close()
     if not plan:
         return []
-    return list(await asyncio.gather(
-        *(schedule.run(row["name"], JOBS[row["name"]], row["deadline_sec"]) for row in plan)
-    ))
+    # 一个作业炸掉不能吞掉同轮其他作业的结果
+    results = await asyncio.gather(
+        *(schedule.run(row["name"], JOBS[row["name"]], row["deadline_sec"]) for row in plan),
+        return_exceptions=True,
+    )
+    return [
+        item if isinstance(item, dict)
+        else {"ok": False, "note": f"{type(item).__name__}: {item}"}
+        for item in results
+    ]
 
 
 async def run_one(name: str) -> dict:
