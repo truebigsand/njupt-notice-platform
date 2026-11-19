@@ -21,7 +21,7 @@ from njupt import db
 from njupt.config import DB_DSN
 from njupt.notify import notify_sync
 
-DOWN_GRACE_MIN = 3        # 故障持续超过该分钟数才报，避免抖动误报
+DOWN_GRACE_MIN = 8        # 故障持续超过该分钟数才报：跨中继的链路常有几分钟抖动，不报
 
 # 目标清单就是这份部署的固定拓扑，改一次要重新发版，所以写在代码里而不是配置里。
 # QQ 协议端与从库原来写 127.0.0.1，那是探活还跑在 node-a 上时的视角；现在从 Pod 探，
@@ -51,7 +51,7 @@ def detail(e: Exception) -> str:
     return text[:80]
 
 
-def probe(t: dict, timeout: float = 10.0) -> tuple[bool, str]:
+def probe_once(t: dict, timeout: float = 6.0) -> tuple[bool, str]:
     kind = t.get("kind", "http")
     if kind == "http":
         req = urllib.request.Request(t["url"], headers={"User-Agent": "njupt-watchdog"})
@@ -82,6 +82,16 @@ def probe(t: dict, timeout: float = 10.0) -> tuple[bool, str]:
         except Exception as e:
             return False, detail(e)
     return False, "未知的探测类型"
+
+
+def probe(t: dict, timeout: float = 6.0, retries: int = 1) -> tuple[bool, str]:
+    """探一次，失败后隔 2 秒再试一遍：跨中继的链路偶尔丢几秒，不该记成一次故障。"""
+    for attempt in range(retries + 1):
+        ok, note = probe_once(t, timeout)
+        if ok or attempt == retries:
+            return ok, note
+        time.sleep(2)
+    return False, "探活未执行"
 
 
 def load_state(conn) -> dict[str, dict]:
@@ -117,7 +127,9 @@ def run_once() -> int:
                 if was_ok is False:
                     started = prev.get("since") or now
                     down_min = int((now - started).total_seconds() / 60)
-                    alerts.append(f"[恢复] {name}：已恢复（故障持续 {down_min} 分钟）")
+                    # 只给「已经报过故障」的那场发恢复：没到门槛的抖动不出声
+                    if prev.get("alerted_at") is not None:
+                        alerts.append(f"[恢复] {name}：已恢复（故障持续 {down_min} 分钟）")
                     save_state(conn, name, True, note, now, None)
                 else:
                     save_state(conn, name, True, note, prev.get("since") or now, None)
