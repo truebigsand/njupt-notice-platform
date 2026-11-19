@@ -42,7 +42,14 @@ export async function send(item: Item, env: Envelope): Promise<Result> {
       resolve(res)
     }
 
-    const socket = new WebSocket(url)
+    // 地址不合法时 WebSocket 会同步抛错；不接住就会把整条通知（含同族的邮件）拖成 500
+    let socket: WebSocket
+    try {
+      socket = new WebSocket(url)
+    } catch (err) {
+      resolve([false, `OneBot 地址无法解析：${err instanceof Error ? err.message : String(err)}`])
+      return
+    }
     const timer = setTimeout(() => done([false, "等待 OneBot 响应超时"]), TIMEOUT)
 
     socket.addEventListener("open", () => {

@@ -28,9 +28,11 @@ export default async function BoardListPage(props: {
 }) {
   const sp = await props.searchParams
   const status = STATUSES.some((s) => s.key === sp.status) ? (sp.status as string) : "new"
-  const group = Number(sp.group ?? 0) || 0
+  // 只收安全整数并夹到上限：`?page=1e400` 会变成 Infinity，拼进 OFFSET 后直接 500
+  const group = Number.isSafeInteger(Number(sp.group)) ? (Number(sp.group) as number) : 0
   const q = (sp.q ?? "").trim()
-  const page = Math.max(1, Math.floor(Number(sp.page ?? 1)) || 1)
+  const rawPage = Number(sp.page)
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 10000) : 1
   const allowed = status === "new" ? ["due", "new", "old"] : ["new", "old"]
   const sort = allowed.includes(sp.sort ?? "") ? (sp.sort as string) : allowed[0]
 

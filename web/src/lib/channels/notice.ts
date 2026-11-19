@@ -169,7 +169,9 @@ export function markdown(notice: Notice): string {
 /** 邮件里的 HTML 版本；raw 通知直接用调用方给的 html。 */
 export function html(notice: Notice): string {
   if (notice.kind === "raw") return notice.html ?? ""
-  const escape = (text: string) => text.replace(/[<>&]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[ch] ?? ch)
+  // 属性值也要转义：src / href 里出现一个引号就能跳出属性
+  const escape = (text: string) =>
+    text.replace(/[<>&"']/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch)
   const items = notice.items ?? []
   if (notice.kind === "reading") {
     const parts: string[] = []

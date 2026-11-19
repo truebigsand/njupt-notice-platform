@@ -22,7 +22,8 @@ const KINDS = new Set(["due", "new", "digest", "test"])
 
 function idList(value: unknown): number[] {
   if (!Array.isArray(value)) return []
-  return value.map(Number).filter((n) => Number.isFinite(n) && n > 0)
+  // 必须整数：BigInt(1.5) 会抛 RangeError，把整条通知打成 500
+  return value.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0)
 }
 
 function strings(value: unknown): string[] {

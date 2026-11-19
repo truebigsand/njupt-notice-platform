@@ -1,5 +1,5 @@
 import { connection } from "next/server"
-import { readdirSync, statSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import Link from "next/link"
 
@@ -15,13 +15,22 @@ export const metadata = { title: "监测" }
 
 const STALE_MIN = 15
 
-function newestMatching(dir: string, pattern: RegExp): { name: string; at: Date } | null {
+type BackupEntry = { file: string; bytes: number; at: string }
+
+/** 备份状态由宿主脚本写进 status.json（整库导出本身不在挂载目录里，只有元信息）。
+ *
+ * share/ 里只放本项目的东西，整集群 dump 留在父目录给 root 看，
+ * 所以这里读的是元信息而不是去 stat all-*.sql.gz。
+ */
+function latestClusterDump(dir: string): { name: string; at: Date } | null {
   try {
-    const matched = readdirSync(dir).filter((name) => pattern.test(name) && !name.endsWith(".sha256"))
-    if (!matched.length) return null
-    return matched
-      .map((name) => ({ name, at: statSync(path.join(dir, name)).mtime }))
-      .sort((a, b) => b.at.getTime() - a.at.getTime())[0]
+    const status = JSON.parse(readFileSync(path.join(dir, "status.json"), "utf8")) as {
+      cluster?: BackupEntry
+    }
+    const cluster = status.cluster
+    if (!cluster?.at) return null
+    const at = new Date(cluster.at)
+    return Number.isNaN(at.getTime()) ? null : { name: cluster.file || "all", at }
   } catch {
     return null
   }
@@ -55,7 +64,7 @@ export default async function MonitorPage() {
 
   // 全库导出由宿主主库的每日任务产生
   const logicalDir = process.env.DB_BACKUP_DIR || "/backup"
-  const dump = newestMatching(logicalDir, /^all-.*\.sql\.gz$/)
+  const dump = latestClusterDump(logicalDir)
 
   const copies = [
     { name: "全库导出", at: dump?.at ?? null, warn: 36, hint: "整库导出，保留 7 天，另存一台" },
@@ -103,7 +112,7 @@ export default async function MonitorPage() {
             {stale ? (
               <p className="text-destructive">
                 超过 {STALE_MIN} 分钟没有新的探活数据，上面是 {fmt(checkedAt)} 的旧结果，不代表此刻状态。
-                查任务用 <code className="rounded bg-muted px-1 py-0.5 text-xs">kubectl -n njupt get cronjob njupt-runner</code>
+                查任务用 <code className="rounded bg-muted px-1 py-0.5 text-xs">kubectl -n njupt get cronjob njupt-jobs</code>
             ，单次日志用 <code className="rounded bg-muted px-1 py-0.5 text-xs">kubectl -n njupt logs job/&lt;名字&gt;</code>。
               </p>
             ) : bad.length > 0 ? (
