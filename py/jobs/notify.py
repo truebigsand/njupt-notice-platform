@@ -42,11 +42,11 @@ def _left_text(hours: float) -> str:
 
 
 async def hourly(conn) -> dict:
-    """新事项按小时合并成一条私聊推送。"""
+    """新事项按小时合并成一条私聊推送。只看可见事项：停用群的不推。"""
     with conn.cursor() as cur:
         cur.execute(
             """SELECT i.id, i.title, i.topic, i.due_at, i.group_name, i.group_id, i.detail
-               FROM items i
+               FROM items_visible i
                WHERE i.status = 'new' AND i.created_at > now() - interval '7 days'
                  AND NOT EXISTS (SELECT 1 FROM deliveries p WHERE p.item_id = i.id AND p.kind = 'new' AND p.ok)
                ORDER BY i.due_at NULLS LAST, i.id LIMIT 20"""
@@ -64,13 +64,13 @@ async def hourly(conn) -> dict:
 
 
 async def due(conn) -> dict:
-    """按 72/24/2 小时三档提醒；24 与 2 同时发邮件。"""
+    """按 72/24/2 小时三档提醒；24 与 2 同时发邮件。只看可见事项：停用群的不提醒。"""
     offsets = _cfg("due_offsets_hours", [72, 24, 2])
     mail_offsets = _cfg("mail_due_offsets_hours", [24, 2])
     with conn.cursor() as cur:
         cur.execute(
             """SELECT id, title, topic, due_at, group_name, group_id, detail
-               FROM items WHERE status = 'new' AND due_at IS NOT NULL
+               FROM items_visible WHERE status = 'new' AND due_at IS NOT NULL
                AND due_at BETWEEN now() AND now() + interval '80 hours' ORDER BY due_at"""
         )
         rows = cur.fetchall()
@@ -111,7 +111,7 @@ async def due(conn) -> dict:
 
 
 async def digest(conn) -> dict:
-    """每日摘要：当天新抽出的事项 + 其余动态。到点之前什么都不做。"""
+    """每日摘要：当天新抽出的事项 + 其余动态。到点之前什么都不做；停用群的事项不计。"""
     at = _cfg("digest_at", "21:00")
     now = datetime.now(TZ)
     hh, mm = (int(x) for x in at.split(":"))
@@ -129,7 +129,7 @@ async def digest(conn) -> dict:
             return {"action": "idle", "ok": True, "note": "今天已发或刚失败过"}
         cur.execute(
             """SELECT id, title, topic, due_at, group_name, group_id, detail
-               FROM items WHERE status = 'new' AND created_at::date = %s
+               FROM items_visible WHERE status = 'new' AND created_at::date = %s
                ORDER BY due_at NULLS LAST, id""",
             (today,),
         )
