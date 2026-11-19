@@ -21,7 +21,7 @@ from psycopg.types.json import Jsonb
 
 from njupt import db
 from njupt.config import CFG
-from njupt.notify import notify, quiet_now
+from njupt.notify import notify
 
 from . import reading_ai
 from .reading_parse import (BASE, MIN_WORDS, _SEP_RE, _extract, _text, _words,  # noqa: F401
@@ -279,10 +279,6 @@ async def job(conn) -> dict:
         # 调度落在偶数分钟的 10 分钟栅格上，23:50 是当天最后一次能报警的机会
         if _alerted_today(conn):
             return {"action": "idle", "ok": True, "note": "今天已告警"}
-        if quiet_now():
-            # 免打扰时段不写信；不记 sends.alert，所以不占用「今天已告警」
-            db.log(conn, "info", "reading", "当天未发出；免打扰时段，告警推迟到时段结束")
-            return {"action": "idle", "ok": True, "note": "免打扰，告警不发"}
         last = _last_attempt(conn)
         mok, mnote = await notify(
             "[读报] 今天没能发出",

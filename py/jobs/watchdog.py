@@ -19,10 +19,9 @@ import psycopg
 
 from njupt import db
 from njupt.config import DB_DSN
-from njupt.notify import QUIET_TEXT, notify_sync, quiet_now
+from njupt.notify import notify_sync
 
 DOWN_GRACE_MIN = 3        # 故障持续超过该分钟数才报，避免抖动误报
-REALERT_MIN = 60          # 持续故障每 60 分钟提醒一次
 
 # 目标清单就是这份部署的固定拓扑，改一次要重新发版，所以写在代码里而不是配置里。
 # QQ 协议端与从库原来写 127.0.0.1，那是探活还跑在 node-a 上时的视角；现在从 Pod 探，
@@ -108,7 +107,6 @@ def run_once() -> int:
     try:
         state = load_state(conn)
         now = datetime.now().astimezone()
-        quiet = quiet_now()
         alerts: list[str] = []
         for t in TARGETS:
             name = t["name"]
@@ -119,8 +117,7 @@ def run_once() -> int:
                 if was_ok is False:
                     started = prev.get("since") or now
                     down_min = int((now - started).total_seconds() / 60)
-                    if not quiet:
-                        alerts.append(f"[恢复] {name}：已恢复（故障持续 {down_min} 分钟）")
+                    alerts.append(f"[恢复] {name}：已恢复（故障持续 {down_min} 分钟）")
                     save_state(conn, name, True, note, now, None)
                 else:
                     save_state(conn, name, True, note, prev.get("since") or now, None)
@@ -129,14 +126,10 @@ def run_once() -> int:
             since = prev.get("since") if was_ok is False else now
             alerted = prev.get("alerted_at") if was_ok is False else None
             down_min = (now - since).total_seconds() / 60 if since else 0
-            if down_min >= DOWN_GRACE_MIN:
-                fresh = alerted is None or (now - alerted).total_seconds() > REALERT_MIN * 60
-                if fresh:
-                    if quiet:
-                        alerted = None   # 免打扰时段：不发也不记账，等时段结束再报
-                    else:
-                        alerts.append(f"[故障] {name}：已持续 {int(down_min)} 分钟（{note}）")
-                        alerted = now
+            # 只在这一场故障的第一次发信：alerted_at 记下来就不再重复
+            if down_min >= DOWN_GRACE_MIN and alerted is None:
+                alerts.append(f"[故障] {name}：已持续 {int(down_min)} 分钟（{note}）")
+                alerted = now
             save_state(conn, name, False, note, since, alerted)
         # 目标清单里删掉的名字不再留着
         keep = {t["name"] for t in TARGETS}
@@ -145,9 +138,6 @@ def run_once() -> int:
     finally:
         conn.close()
 
-    if quiet:
-        print(f"免打扰时段（{QUIET_TEXT}）：本轮探活照跑，告警不发", flush=True)
-        return 0
     if not alerts:
         print("无变化")
         return 0

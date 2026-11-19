@@ -9,28 +9,9 @@ import asyncio
 import json
 import os
 import urllib.request
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 CONSOLE = os.environ.get("CONSOLE_URL", "http://127.0.0.1:8100").rstrip("/")
 CONSOLE_TOKEN = os.environ.get("CONSOLE_TOKEN", "")
-
-TZ = ZoneInfo("Asia/Shanghai")
-QUIET_TEXT = "周日–周四 23:30 至次日 07:00"
-
-
-def quiet_now(now: datetime | None = None) -> bool:
-    """免打扰时段内不发告警。周五、周六两晚不静默。
-
-    覆盖白天起始于 23:30 的那半边（周日至周四），以及跨过午夜的另半边
-    （周一至周五 07:00 之前）。
-    """
-    now = now or datetime.now(TZ)
-    day = now.weekday()          # 0=周一 … 6=周日
-    minutes = now.hour * 60 + now.minute
-    if day in (6, 0, 1, 2, 3) and minutes >= 23 * 60 + 30:
-        return True
-    return day in (0, 1, 2, 3, 4) and minutes < 7 * 60
 
 
 def _post(payload: dict, timeout: int = 40) -> dict:
@@ -86,25 +67,29 @@ def notify_sync(subject: str, text: str, *, html: str = "", mail: bool = False,
     return _result(res, "mail" if mail else "qq")
 
 
-async def alert(conn, key: str, subject: str, body: str, cooldown_min: int = 60) -> None:
-    """带冷却的告警：同一个 key 在冷却期内只发一次，避免同一件事刷屏。
+async def alert(conn, key: str, subject: str, body: str, *,
+                since=None, cooldown_min: int = 60) -> None:
+    """一次故障只发一封：状态没变就不再发。
 
-    冷却只按发送成功（level=warn）的记录算。发送失败的记录是 error，
-    不参与冷却，否则通道一挂就自己把自己静音一小时，故障反而没人知道。
-
-    免打扰时段内整条跳过：不发送、也不记冷却，时段一结束照常再报。
+    since 传「这次故障的起点」（比如采集端最后一次心跳、探活最后一次上报）。
+    那条起点之后已经发过同 key 的告警，就认为还在同一场故障里，直接返回。
+    不给 since 时退回按冷却时间判，冷却只算发送成功的记录（level=warn），
+    发送失败的记 error、不参与冷却，否则通道一挂就自己把自己静音。
     """
-    if quiet_now():
-        print(f"[alert] {QUIET_TEXT} 免打扰，{subject} 推迟", flush=True)
-        return
     source = f"alert:{key}"
     with conn.cursor() as cur:
-        cur.execute(
-            """SELECT 1 FROM events
-               WHERE source = %s AND level = 'warn' AND ts > now() - make_interval(mins => %s)
-               LIMIT 1""",
-            (source, cooldown_min),
-        )
+        if since is not None:
+            cur.execute(
+                "SELECT 1 FROM events WHERE source = %s AND level = 'warn' AND ts > %s LIMIT 1",
+                (source, since),
+            )
+        else:
+            cur.execute(
+                """SELECT 1 FROM events
+                   WHERE source = %s AND level = 'warn' AND ts > now() - make_interval(mins => %s)
+                   LIMIT 1""",
+                (source, cooldown_min),
+            )
         if cur.fetchone():
             return
     ok, note = await notify(subject, body, mail=True, kind="notice")

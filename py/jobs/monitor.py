@@ -12,14 +12,13 @@ import sys
 from datetime import datetime, timezone
 
 from njupt import db
-from njupt.notify import notify, quiet_now
+from njupt.notify import alert
 
 STALE_MIN = 15          # 超过这么久没有上报，认为探活端失联
-ALERT_EVERY_MIN = 60    # 失联告警最多每小时一条
 
 
 async def job(conn) -> dict:
-    """一轮自检。探活端失联时补一条告警。"""
+    """一轮自检。探活端失联时补一条告警，同一场中断只发一封。"""
     db.beat(conn, "monitor")
     with conn.cursor() as cur:
         cur.execute("SELECT max(checked_at) AS at FROM probe_status")
@@ -32,32 +31,18 @@ async def job(conn) -> dict:
         return {"action": "idle", "ok": True,
                 "note": f"{counts['n']} 项，{counts['bad']} 项异常"}
 
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT 1 FROM events
-               WHERE source = 'monitor' AND ts > now() - make_interval(mins => %s)
-               LIMIT 1""",
-            (ALERT_EVERY_MIN,),
-        )
-        if cur.fetchone():
-            return {"action": "idle", "ok": True, "note": "冷却中，本小时已告警"}
-
-    if quiet_now():
-        return {"action": "idle", "ok": True,
-                "note": f"免打扰时段，探活中断 {(age or 0) // 60} 分钟暂不告警"}
     age_min = (age or 0) // 60
     last = at.astimezone().strftime("%m-%d %H:%M") if at else "从未收到"
-    ok, note = await notify(
-        "[监测] 探活上报中断",
+    # 起点是最后一次探活上报：这之后报过的中断不再重复发
+    await alert(
+        conn, "probe-stale", "[监测] 探活上报中断",
         f"控制台已有 {age_min} 分钟没收到探活结果，最后一次是 {last}。\n"
         "查集群里的定时作业：kubectl -n njupt get cronjob njupt-jobs，"
         "最近几次执行看 kubectl -n njupt get jobs，"
         "单次日志看 kubectl -n njupt logs job/<job 名>。",
-        mail=True, kind="notice",
+        since=at,
     )
-    db.log(conn, "warn", "monitor",
-           f"上报中断 {age_min} 分钟，告警邮件{'成功' if ok else '失败：' + note}")
-    return {"action": "alert", "ok": ok, "note": note, "age_min": age_min}
+    return {"action": "alert", "ok": True, "note": f"上报中断 {age_min} 分钟"}
 
 
 def _main() -> None:
