@@ -39,22 +39,20 @@ function parseButton(data: string): { itemId: number; status: string } | null {
 
 const labelOf = (key: string) => STATUSES.find((entry) => entry.key === key)?.label ?? key
 
-/** 先被动回复（msg_id 用按钮所在那条消息），平台拒绝或没有消息 id 时用主动消息兜底。 */
-async function answer(item: Item, msgId: string, markdown: string, kb?: unknown): Promise<void> {
-  if (msgId) {
-    const [ok, note] = await replyPassive(item, msgId, markdown, kb)
-    if (ok) {
-      console.info(`[qqbot] 被动回复成功 msg_id=${msgId} ${note}`)
-      return
-    }
-    console.error(`[qqbot] 被动回复失败 msg_id=${msgId} ${note}`)
-    const [ok2, note2] = await replyPassiveText(item, msgId, markdown.replace(/\*\*/g, ""))
-    if (ok2) {
-      console.info(`[qqbot] 被动文本回复成功 msg_id=${msgId} ${note2}`)
-      return
-    }
-    console.error(`[qqbot] 被动文本回复失败 msg_id=${msgId} ${note2}`)
+/** 先被动回复（event_id 用互动事件 id），平台拒绝时用主动消息兜底。 */
+async function answer(item: Item, eventId: string, markdown: string, kb?: unknown): Promise<void> {
+  const [ok, note] = await replyPassive(item, eventId, markdown, kb)
+  if (ok) {
+    console.info(`[qqbot] 被动回复成功 event_id=${eventId} ${note}`)
+    return
   }
+  console.error(`[qqbot] 被动回复失败 event_id=${eventId} ${note}`)
+  const [ok2, note2] = await replyPassiveText(item, eventId, markdown.replace(/\*\*/g, ""))
+  if (ok2) {
+    console.info(`[qqbot] 被动文本回复成功 event_id=${eventId} ${note2}`)
+    return
+  }
+  console.error(`[qqbot] 被动文本回复失败 event_id=${eventId} ${note2}`)
   const [ok3, note3] = await sendMarkdown(item, markdown, kb)
   if (ok3) {
     console.warn(`[qqbot] 改用主动消息 ${note3}`)
@@ -83,13 +81,11 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
   }
 
   const resolved = (((d.data ?? {}) as { resolved?: Resolved }).resolved ?? {}) as Resolved
-  // 按钮所在那条消息的 id：被动的 msg_id 只能用它，用互动 id 会被判 40034024
-  const msgId = String(resolved.message_id ?? "")
   const parsed = parseButton(String(resolved.button_data ?? ""))
-  console.info(`[qqbot] 互动 id=${id} msg_id=${msgId || "-"} data=${String(resolved.button_data ?? "")} 解析=${parsed ? `${parsed.itemId}/${parsed.status}` : "失败"}`)
+  console.info(`[qqbot] 互动 id=${id} data=${String(resolved.button_data ?? "")} 解析=${parsed ? `${parsed.itemId}/${parsed.status}` : "失败"}`)
   if (!parsed) {
     await interactionAck(item, id, 0)
-    await answer(item, msgId, "无法识别的操作。")
+    await answer(item, id, "无法识别的操作。")
     return
   }
 
@@ -104,7 +100,7 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
   }
   if (!row) {
     await interactionAck(item, id, 0)
-    await answer(item, msgId, "事项已不存在。")
+    await answer(item, id, "事项已不存在。")
     return
   }
   if (row.status === parsed.status) {
@@ -124,7 +120,7 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
   } catch (err) {
     console.error("[qqbot] 改事项状态失败", err)
     await interactionAck(item, id, 1)
-    await answer(item, msgId, "改动没有生效，稍后再试。")
+    await answer(item, id, "改动没有生效，稍后再试。")
     return
   }
 
@@ -132,7 +128,7 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
   const board = String(section("notify").board_url ?? "").trim()
   const kb = itemKeyboard(parsed.itemId, parsed.status, board ? { label: "打开看板", url: board } : undefined)
   const title = row.title.slice(0, 60)
-  await answer(item, msgId, `已标记为「${labelOf(parsed.status)}」：**${title}**`, kb)
+  await answer(item, id, `已标记为「${labelOf(parsed.status)}」：**${title}**`, kb)
 }
 
 export async function POST(request: Request) {

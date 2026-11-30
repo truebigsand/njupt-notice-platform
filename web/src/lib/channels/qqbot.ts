@@ -230,14 +230,13 @@ export async function interactionAck(item: Item, interactionId: string, code = 0
   return false
 }
 
-/** 被动消息回复：msg_id 用互动事件 id，60 分钟窗口内有效，每条最多 4 次。 */
-export async function replyPassive(item: Item, msgId: string, content: string, kb?: unknown, seq = 1): Promise<Result> {
+/** 被动回复：互动事件只能走 event_id（事件 id），用 msg_id 会被判 40034024。 */
+export async function replyPassive(item: Item, eventId: string, content: string, kb?: unknown): Promise<Result> {
   try {
     const payload: Record<string, unknown> = {
       msg_type: 2,
       markdown: { content: content.slice(0, MAX_CHARS) },
-      msg_id: msgId,
-      msg_seq: seq,
+      event_id: eventId,
     }
     if (kb) payload.keyboard = kb
     const id = await post(item, payload)
@@ -248,9 +247,9 @@ export async function replyPassive(item: Item, msgId: string, content: string, k
 }
 
 /** 平台拒收富文本时的退路。 */
-export async function replyPassiveText(item: Item, msgId: string, text: string, seq = 1): Promise<Result> {
+export async function replyPassiveText(item: Item, eventId: string, text: string): Promise<Result> {
   try {
-    const id = await post(item, { msg_type: 0, content: text.slice(0, MAX_CHARS), msg_id: msgId, msg_seq: seq })
+    const id = await post(item, { msg_type: 0, content: text.slice(0, MAX_CHARS), event_id: eventId })
     return [true, `bot ${id}`]
   } catch (err) {
     return [false, `${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]
