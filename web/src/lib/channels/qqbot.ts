@@ -4,6 +4,8 @@
  * 也不带 is_wakeup（互动召回，30 天内只有 4 个周期各 1 条，误用会得 40034122）。
  */
 
+import { STATUSES } from "@/lib/labels"
+
 import { type Envelope, markdown as renderMarkdown, plain } from "./notice"
 import type { Item } from "./store"
 import { ready } from "./types"
@@ -115,28 +117,50 @@ function splitMarkdown(body: string): string[] {
   return kept
 }
 
-/** 内嵌键盘：只放一行「跳转」按钮，老客户端给一句提示。 */
-function keyboard(button?: { label: string; url: string }) {
-  if (!button?.url) return undefined
-  const label = button.label.slice(0, 10)
-  return {
-    content: {
-      rows: [
+type StatusButton = { itemId: string; key: string; label: string }
+
+/** 键盘：第一行链接，第二行状态按钮。两行各自可缺，都没有就不带 keyboard。 */
+function keyboard(link?: { label: string; url: string }, statuses?: StatusButton[]) {
+  const rows: Array<{ buttons: unknown[] }> = []
+  if (link?.url) {
+    const label = link.label.slice(0, 10)
+    rows.push({
+      buttons: [
         {
-          buttons: [
-            {
-              id: "board",
-              render_data: { label, visited_label: label, style: 1 },
-              action: { type: 0, permission: { type: 2 }, data: button.url, unsupport_tips: "请升级手机 QQ 后查看" },
-            },
-          ],
+          id: "board",
+          render_data: { label, visited_label: label, style: 1 },
+          action: { type: 0, permission: { type: 2 }, data: link.url, unsupport_tips: "请升级手机 QQ 后查看" },
         },
       ],
-    },
+    })
   }
+  if (statuses?.length) {
+    rows.push({
+      buttons: statuses.map((s) => {
+        const text = s.label.slice(0, 10)
+        return {
+          id: `st-${s.key}`,
+          render_data: { label: text, visited_label: text, style: 1 },
+          action: { type: 1, permission: { type: 2 }, data: `st:${s.itemId}:${s.key}`, unsupport_tips: "请升级手机 QQ 后查看" },
+        }
+      }),
+    })
+  }
+  if (!rows.length) return undefined
+  return { content: { rows } }
 }
 
-async function postParts(item: Item, body: string, button: { label: string; url: string } | undefined, markdown: boolean): Promise<Result> {
+/** 当前状态之外的三个，恒为三个。 */
+function statusButtons(itemId: string | number, current: string): StatusButton[] {
+  return STATUSES.filter((s) => s.key !== current).map((s) => ({ itemId: String(itemId), key: s.key, label: `标为${s.label}` }))
+}
+
+/** 点按钮后回的新消息，底部同样两行。 */
+export function itemKeyboard(itemId: string | number, current: string, link?: { label: string; url: string }) {
+  return keyboard(link, statusButtons(itemId, current))
+}
+
+async function postParts(item: Item, body: string, kb: unknown, markdown: boolean): Promise<Result> {
   const parts = markdown ? splitMarkdown(body) : split(body)
   let last = ""
   try {
@@ -145,7 +169,7 @@ async function postParts(item: Item, body: string, button: { label: string; url:
         ? { msg_type: 2, markdown: { content: parts[i] } }
         : { msg_type: 0, content: parts[i] }
       // 按钮只挂在最后一片上，避免同一条提醒出现多个同样的按钮
-      if (button && i === parts.length - 1) payload.keyboard = keyboard(button)
+      if (kb && i === parts.length - 1) payload.keyboard = kb
       last = await post(item, payload)
     }
     return [true, `${last}${parts.length > 1 ? ` · ${parts.length} 条` : ""}`]
@@ -160,15 +184,19 @@ export async function send(item: Item, env: Envelope): Promise<Result> {
   const body = renderMarkdown(env.notice)
   const url = env.notice.url
   const button = url ? { label: env.notice.kind === "due" ? "打开事项" : "打开看板", url } : undefined
+  const items = env.notice.items ?? []
+  const only = items.length === 1 ? items[0] : undefined
+  const statuses = only && only.id !== undefined && only.status ? statusButtons(only.id, only.status) : undefined
+  const kb = keyboard(button, statuses)
   if ((item.config.format || "markdown") === "markdown" && body.trim()) {
-    const [ok, note] = await postParts(item, body, button, true)
+    const [ok, note] = await postParts(item, body, kb, true)
     if (ok) return [true, `md ${note}`]
     const code = /qqbot (\d+)/.exec(note)?.[1] ?? ""
     if (!MD_REJECTED.has(code)) return [false, note]
-    const [ok2, note2] = await postParts(item, plain(env.notice), undefined, false)
+    const [ok2, note2] = await postParts(item, plain(env.notice), kb, false)
     return ok2 ? [true, `纯文本回退(${code}) ${note2}`] : [false, note2]
   }
-  const [ok, note] = await postParts(item, plain(env.notice), undefined, false)
+  const [ok, note] = await postParts(item, plain(env.notice), kb, false)
   return ok ? [true, `bot ${note}`] : [false, note]
 }
 
@@ -176,6 +204,53 @@ export async function send(item: Item, env: Envelope): Promise<Result> {
 export async function reply(item: Item, msgId: string, text: string): Promise<Result> {
   try {
     const id = await post(item, { msg_type: 0, content: text, msg_id: msgId, msg_seq: 1 })
+    return [true, `bot ${id}`]
+  } catch (err) {
+    return [false, `${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]
+  }
+}
+
+/** 回应互动事件：不回应的话手机 QQ 会一直 loading。5xx 与网络异常重试一次。 */
+export async function interactionAck(item: Item, interactionId: string, code = 0): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const token = await accessToken(item.config.appid, item.config.app_secret)
+      const res = await fetch(`${API}/interactions/${encodeURIComponent(interactionId)}`, {
+        method: "PUT",
+        headers: { Authorization: `QQBot ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+        signal: AbortSignal.timeout(TIMEOUT),
+      })
+      if (res.ok) return true
+      if (res.status < 500) return false
+    } catch {
+      // 网络异常继续重试
+    }
+  }
+  return false
+}
+
+/** 被动消息回复：msg_id 用互动事件 id，60 分钟窗口内有效，每条最多 4 次。 */
+export async function replyPassive(item: Item, msgId: string, content: string, kb?: unknown, seq = 1): Promise<Result> {
+  try {
+    const payload: Record<string, unknown> = {
+      msg_type: 2,
+      markdown: { content: content.slice(0, MAX_CHARS) },
+      msg_id: msgId,
+      msg_seq: seq,
+    }
+    if (kb) payload.keyboard = kb
+    const id = await post(item, payload)
+    return [true, `bot ${id}`]
+  } catch (err) {
+    return [false, `${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]
+  }
+}
+
+/** 平台拒收富文本时的退路。 */
+export async function replyPassiveText(item: Item, msgId: string, text: string, seq = 1): Promise<Result> {
+  try {
+    const id = await post(item, { msg_type: 0, content: text.slice(0, MAX_CHARS), msg_id: msgId, msg_seq: seq })
     return [true, `bot ${id}`]
   } catch (err) {
     return [false, `${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]

@@ -34,7 +34,7 @@ async function itemsOf(ids: number[]): Promise<NoticeItem[]> {
   if (!ids.length) return []
   const rows = await db.items.findMany({
     where: { id: { in: ids.map((id) => BigInt(id)) } },
-    select: { id: true, title: true, due_at: true, group_name: true, group_id: true },
+    select: { id: true, title: true, due_at: true, group_name: true, group_id: true, status: true },
   })
   const byId = new Map(rows.map((row) => [Number(row.id), row]))
   return ids.flatMap((id) => {
@@ -46,6 +46,7 @@ async function itemsOf(ids: number[]): Promise<NoticeItem[]> {
         title: row.title,
         due: row.due_at ? row.due_at.toISOString() : null,
         group: row.group_name || String(row.group_id),
+        status: row.status,
       },
     ]
   })

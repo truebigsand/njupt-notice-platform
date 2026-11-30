@@ -1,18 +1,118 @@
-/** QQ 官方机器人回调：校对地址（op=13）、事件验签、绑定 openid、记录主动消息开关。 */
+/** QQ 官方机器人回调：校对地址（op=13）、事件验签、绑定 openid、消息按钮互动、记录主动消息开关。 */
 
 import { NextResponse } from "next/server"
 
-import { reply } from "@/lib/channels/qqbot"
+import { interactionAck, itemKeyboard, reply, replyPassive, replyPassiveText } from "@/lib/channels/qqbot"
 import { loadItems, patchItem, type Item } from "@/lib/channels/store"
+import { section } from "@/lib/config"
 import { db } from "@/lib/db"
+import { STATUSES } from "@/lib/labels"
 import { signSecret, verifySecret } from "@/lib/qqsign"
 
 type Payload = { op?: number; t?: string; d?: Record<string, unknown> }
 
-/** 按 X-Bot-Appid 找对应的机器人通道；没匹配就取列表里第一条。 */
+type Resolved = { button_data?: string }
+
+/** 按 X-Bot-Appid 找对应的机器人通道；没配就取列表里第一条，配了但对不上就不认。 */
 async function botItem(appid: string): Promise<Item | undefined> {
-  const items = (await loadItems()).filter((item) => item.type === "qqbot")
-  return (appid && items.find((item) => item.config.appid === appid)) || items[0]
+  let items: Item[]
+  try {
+    items = (await loadItems()).filter((item) => item.type === "qqbot")
+  } catch (err) {
+    // 读配置失败时不硬撑，按「没有可用通道」处理，平台会重投
+    console.error("[qqbot] 读取通道配置失败", err)
+    return undefined
+  }
+  if (!appid) return items[0]
+  return items.find((item) => item.config.appid === appid)
+}
+
+/** 按钮 data 形如 st:<itemId>:<status>；任何一段不对都判无效。 */
+function parseButton(data: string): { itemId: number; status: string } | null {
+  const [prefix, rawId, status] = data.split(":")
+  if (prefix !== "st" || !rawId || !status) return null
+  const itemId = Number(rawId)
+  if (!Number.isSafeInteger(itemId) || itemId <= 0) return null
+  if (!STATUSES.some((entry) => entry.key === status)) return null
+  return { itemId, status }
+}
+
+const labelOf = (key: string) => STATUSES.find((entry) => entry.key === key)?.label ?? key
+
+/** 富文本回复；被平台拒收或发送失败时退回纯文本。 */
+async function answer(item: Item, interactionId: string, markdown: string, kb?: unknown): Promise<void> {
+  const [ok] = await replyPassive(item, interactionId, markdown, kb)
+  if (ok) return
+  await replyPassiveText(item, interactionId, markdown.replace(/\*\*/g, ""))
+}
+
+/** 消息按钮互动：改事项状态，改了才回一条新消息，没改只回应。 */
+async function onInteraction(item: Item, d: Record<string, unknown>): Promise<void> {
+  const id = String(d.id ?? "")
+  if (!id) return
+  // 只处理消息按钮（11）；其它互动类型没有可做的动作，回一声让客户端停下即可
+  if (Number(d.type ?? 0) !== 11) {
+    await interactionAck(item, id, 0)
+    return
+  }
+  if (String(d.scene ?? "c2c") !== "c2c") {
+    await interactionAck(item, id, 0)
+    return
+  }
+  const openid = String(d.user_openid ?? "")
+  if (!openid || openid !== item.config.openid) {
+    await interactionAck(item, id, 4)
+    return
+  }
+
+  const resolved = (((d.data ?? {}) as { resolved?: Resolved }).resolved ?? {}) as Resolved
+  const parsed = parseButton(String(resolved.button_data ?? ""))
+  if (!parsed) {
+    await interactionAck(item, id, 0)
+    await answer(item, id, "无法识别的操作。")
+    return
+  }
+
+  let row: { id: bigint; title: string; status: string } | null = null
+  try {
+    row = await db.items.findUnique({
+      where: { id: BigInt(parsed.itemId) },
+      select: { id: true, title: true, status: true },
+    })
+  } catch (err) {
+    console.error("[qqbot] 查事项失败", err)
+  }
+  if (!row) {
+    await interactionAck(item, id, 0)
+    await answer(item, id, "事项已不存在。")
+    return
+  }
+  if (row.status === parsed.status) {
+    // 状态没变：只回应，不发消息（旧消息反复点同一状态属于这种情况）
+    await interactionAck(item, id, 0)
+    return
+  }
+
+  try {
+    await db.items.update({
+      where: { id: row.id },
+      data: { status: parsed.status, updated_at: new Date() },
+    })
+    await db.events.create({
+      data: { level: "info", source: "qqbot", message: `事项 #${parsed.itemId} 标记为${labelOf(parsed.status)}` },
+    })
+  } catch (err) {
+    console.error("[qqbot] 改事项状态失败", err)
+    await interactionAck(item, id, 1)
+    await answer(item, id, "改动没有生效，稍后再试。")
+    return
+  }
+
+  await interactionAck(item, id, 0)
+  const board = String(section("notify").board_url ?? "").trim()
+  const kb = itemKeyboard(parsed.itemId, parsed.status, board ? { label: "打开看板", url: board } : undefined)
+  const title = row.title.slice(0, 60)
+  await answer(item, id, `已标记为「${labelOf(parsed.status)}」：**${title}**`, kb)
 }
 
 export async function POST(request: Request) {
@@ -27,7 +127,7 @@ export async function POST(request: Request) {
   const got = request.headers.get("x-bot-appid") ?? ""
   const item = await botItem(got)
   if (!item || !item.config.app_secret) {
-    console.warn(`[qqbot] 收到 op=${payload.op ?? "?"} 回调，但没有配好的机器人通道`)
+    console.warn(`[qqbot] 收到 op=${payload.op ?? "?"} 回调，但没有匹配的机器人通道（appid=${got || "-"}）`)
     return NextResponse.json({ message: "没有可用的机器人通道" }, { status: 503 })
   }
   const secret = item.config.app_secret
@@ -46,24 +146,31 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "签名校验失败" }, { status: 401 })
   }
 
-  if (payload.t === "C2C_MESSAGE_CREATE") {
-    const d = (payload.d ?? {}) as { author?: { user_openid?: string }; id?: string }
-    const openid = String(d.author?.user_openid ?? "")
-    if (openid) {
-      if (openid !== item.config.openid) await patchItem(item.id, { openid })
-      if (d.id) await reply({ ...item, config: { ...item.config, openid } }, String(d.id), "已绑定提醒接收，之后的事项提醒会发到这里。")
+  try {
+    if (payload.t === "INTERACTION_CREATE") {
+      await onInteraction(item, payload.d ?? {})
+    } else if (payload.t === "C2C_MESSAGE_CREATE") {
+      const d = (payload.d ?? {}) as { author?: { user_openid?: string }; id?: string }
+      const openid = String(d.author?.user_openid ?? "")
+      if (openid) {
+        if (openid !== item.config.openid) await patchItem(item.id, { openid })
+        if (d.id) await reply({ ...item, config: { ...item.config, openid } }, String(d.id), "已绑定提醒接收，之后的事项提醒会发到这里。")
+      }
+    } else if (payload.t === "C2C_MSG_REJECT" || payload.t === "C2C_MSG_RECEIVE") {
+      const off = payload.t === "C2C_MSG_REJECT"
+      await db.events.create({
+        data: {
+          level: off ? "warn" : "info",
+          source: "qqbot",
+          message: off
+            ? "用户在 QQ 里关闭了机器人的主动消息，提醒将发不出去"
+            : "用户在 QQ 里重新打开了机器人的主动消息",
+        },
+      })
     }
-  } else if (payload.t === "C2C_MSG_REJECT" || payload.t === "C2C_MSG_RECEIVE") {
-    const off = payload.t === "C2C_MSG_REJECT"
-    await db.events.create({
-      data: {
-        level: off ? "warn" : "info",
-        source: "qqbot",
-        message: off
-          ? "用户在 QQ 里关闭了机器人的主动消息，提醒将发不出去"
-          : "用户在 QQ 里重新打开了机器人的主动消息",
-      },
-    })
+  } catch (err) {
+    // 任何异常都不能把平台的回调打成 500，否则事件会重投
+    console.error(`[qqbot] 处理 ${payload.t ?? "?"} 失败`, err)
   }
 
   return NextResponse.json({ op: 12 })

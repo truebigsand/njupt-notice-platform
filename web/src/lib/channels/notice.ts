@@ -30,6 +30,8 @@ export type NoticeItem = {
   /** ISO 时间串，渲染时按东八区格式化 */
   due?: string | null
   group?: string
+  /** 只给 QQ 机器人算按钮用，正文不渲染 */
+  status?: string
 }
 
 export type Notice = {
