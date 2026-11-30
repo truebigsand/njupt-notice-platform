@@ -11,7 +11,14 @@ import { signSecret, verifySecret } from "@/lib/qqsign"
 
 type Payload = { id?: string; op?: number; t?: string; d?: Record<string, unknown> }
 
-type Resolved = { button_data?: string; message_id?: string }
+type Resolved = { button_data?: string }
+
+/** 回应互动事件；失败要留痕，否则只能从用户侧「一直转圈」发现问题。 */
+async function ack(item: Item, interactionId: string, code = 0): Promise<boolean> {
+  const ok = await interactionAck(item, interactionId, code)
+  if (!ok) console.error(`[qqbot] 回应互动失败 id=${interactionId} code=${code}`)
+  return ok
+}
 
 /** 按 X-Bot-Appid 找对应的机器人通道；没配就取列表里第一条，配了但对不上就不认。 */
 async function botItem(appid: string): Promise<Item | undefined> {
@@ -71,16 +78,16 @@ async function onInteraction(item: Item, d: Record<string, unknown>, eventId: st
   if (!id) return
   // 只处理消息按钮（11）；其它互动类型没有可做的动作，回一声让客户端停下即可
   if (Number(d.type ?? 0) !== 11) {
-    await interactionAck(item, id, 0)
+    await ack(item, id, 0)
     return
   }
   if (String(d.scene ?? "c2c") !== "c2c") {
-    await interactionAck(item, id, 0)
+    await ack(item, id, 0)
     return
   }
   const openid = String(d.user_openid ?? "")
   if (!openid || openid !== item.config.openid) {
-    await interactionAck(item, id, 4)
+    await ack(item, id, 4)
     return
   }
 
@@ -88,7 +95,7 @@ async function onInteraction(item: Item, d: Record<string, unknown>, eventId: st
   const parsed = parseButton(String(resolved.button_data ?? ""))
   console.info(`[qqbot] 互动 id=${id} event_id=${eventId || "-"} data=${String(resolved.button_data ?? "")} 解析=${parsed ? `${parsed.itemId}/${parsed.status}` : "失败"}`)
   if (!parsed) {
-    await interactionAck(item, id, 0)
+    await ack(item, id, 0)
     await answer(item, eventId, "无法识别的操作。")
     return
   }
@@ -103,13 +110,13 @@ async function onInteraction(item: Item, d: Record<string, unknown>, eventId: st
     console.error("[qqbot] 查事项失败", err)
   }
   if (!row) {
-    await interactionAck(item, id, 0)
+    await ack(item, id, 0)
     await answer(item, eventId, "事项已不存在。")
     return
   }
   if (row.status === parsed.status) {
     // 状态没变：只回应，不发消息（旧消息反复点同一状态属于这种情况）
-    await interactionAck(item, id, 0)
+    await ack(item, id, 0)
     return
   }
 
@@ -118,17 +125,22 @@ async function onInteraction(item: Item, d: Record<string, unknown>, eventId: st
       where: { id: row.id },
       data: { status: parsed.status, updated_at: new Date() },
     })
+  } catch (err) {
+    console.error("[qqbot] 改事项状态失败", err)
+    await ack(item, id, 1)
+    await answer(item, eventId, "改动没有生效，稍后再试。")
+    return
+  }
+  // 记账失败不影响已经改好的状态，单独兜住
+  try {
     await db.events.create({
       data: { level: "info", source: "qqbot", message: `事项 #${parsed.itemId} 标记为${labelOf(parsed.status)}` },
     })
   } catch (err) {
-    console.error("[qqbot] 改事项状态失败", err)
-    await interactionAck(item, id, 1)
-    await answer(item, eventId, "改动没有生效，稍后再试。")
-    return
+    console.error("[qqbot] 记事件失败（状态已改）", err)
   }
 
-  await interactionAck(item, id, 0)
+  await ack(item, id, 0)
   const board = String(section("notify").board_url ?? "").trim()
   const kb = itemKeyboard(parsed.itemId, parsed.status, board ? { label: "打开看板", url: board } : undefined)
   const title = row.title.slice(0, 60)
