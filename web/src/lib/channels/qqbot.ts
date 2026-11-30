@@ -256,3 +256,15 @@ export async function replyPassiveText(item: Item, msgId: string, text: string, 
     return [false, `${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]
   }
 }
+
+/** 主动消息兜底：被动回复被平台拒收时用，不依赖 msg_id。 */
+export async function sendMarkdown(item: Item, content: string, kb?: unknown): Promise<Result> {
+  try {
+    const payload: Record<string, unknown> = { msg_type: 2, markdown: { content: content.slice(0, MAX_CHARS) } }
+    if (kb) payload.keyboard = kb
+    const id = await post(item, payload)
+    return [true, `bot ${id}`]
+  } catch (err) {
+    return [false, `${err instanceof Error ? err.message : String(err)}`.slice(0, 300)]
+  }
+}

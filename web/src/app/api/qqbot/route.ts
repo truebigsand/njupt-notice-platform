@@ -2,7 +2,7 @@
 
 import { NextResponse } from "next/server"
 
-import { interactionAck, itemKeyboard, reply, replyPassive, replyPassiveText } from "@/lib/channels/qqbot"
+import { interactionAck, itemKeyboard, reply, replyPassive, replyPassiveText, sendMarkdown } from "@/lib/channels/qqbot"
 import { loadItems, patchItem, type Item } from "@/lib/channels/store"
 import { section } from "@/lib/config"
 import { db } from "@/lib/db"
@@ -39,11 +39,23 @@ function parseButton(data: string): { itemId: number; status: string } | null {
 
 const labelOf = (key: string) => STATUSES.find((entry) => entry.key === key)?.label ?? key
 
-/** 富文本回复；被平台拒收或发送失败时退回纯文本。 */
+/** 富文本回复；被平台拒收或发送失败时退回纯文本，再不行用主动消息兜底。 */
 async function answer(item: Item, interactionId: string, markdown: string, kb?: unknown): Promise<void> {
-  const [ok] = await replyPassive(item, interactionId, markdown, kb)
+  const [ok, note] = await replyPassive(item, interactionId, markdown, kb)
   if (ok) return
-  await replyPassiveText(item, interactionId, markdown.replace(/\*\*/g, ""))
+  console.error(`[qqbot] 被动回复失败 id=${interactionId} ${note}`)
+  const [ok2, note2] = await replyPassiveText(item, interactionId, markdown.replace(/\*\*/g, ""))
+  if (ok2) return
+  console.error(`[qqbot] 纯文本回退失败 id=${interactionId} ${note2}`)
+  // 只有平台明确拒绝（带错误码）时才走主动消息兜底，避免网络抖动造成重复
+  if (/^qqbot \d+/.test(note)) {
+    const [ok3, note3] = await sendMarkdown(item, markdown, kb)
+    if (ok3) {
+      console.warn(`[qqbot] 被动回复被拒，改用主动消息 ${note} → ${note3}`)
+      return
+    }
+    console.error(`[qqbot] 主动消息兜底也失败 id=${interactionId} ${note3}`)
+  }
 }
 
 /** 消息按钮互动：改事项状态，改了才回一条新消息，没改只回应。 */
@@ -67,6 +79,7 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
 
   const resolved = (((d.data ?? {}) as { resolved?: Resolved }).resolved ?? {}) as Resolved
   const parsed = parseButton(String(resolved.button_data ?? ""))
+  console.info(`[qqbot] 互动 id=${id} type=11 data=${String(resolved.button_data ?? "")} 解析=${parsed ? `${parsed.itemId}/${parsed.status}` : "失败"}`)
   if (!parsed) {
     await interactionAck(item, id, 0)
     await answer(item, id, "无法识别的操作。")
