@@ -9,7 +9,7 @@ import { db } from "@/lib/db"
 import { STATUSES } from "@/lib/labels"
 import { signSecret, verifySecret } from "@/lib/qqsign"
 
-type Payload = { op?: number; t?: string; d?: Record<string, unknown> }
+type Payload = { id?: string; op?: number; t?: string; d?: Record<string, unknown> }
 
 type Resolved = { button_data?: string; message_id?: string }
 
@@ -61,8 +61,11 @@ async function answer(item: Item, eventId: string, markdown: string, kb?: unknow
   console.error(`[qqbot] 主动消息兜底也失败 ${note3}`)
 }
 
-/** 消息按钮互动：改事项状态，改了才回一条新消息，没改只回应。 */
-async function onInteraction(item: Item, d: Record<string, unknown>): Promise<void> {
+/** 消息按钮互动：改事项状态，改了才回一条新消息，没改只回应。
+ *
+ * 被动回复要用 event_id，取报文外层的 id；d.id 是互动 id，只能用于 PUT /interactions。
+ */
+async function onInteraction(item: Item, d: Record<string, unknown>, eventId: string): Promise<void> {
   const id = String(d.id ?? "")
   if (!id) return
   // 只处理消息按钮（11）；其它互动类型没有可做的动作，回一声让客户端停下即可
@@ -82,10 +85,10 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
 
   const resolved = (((d.data ?? {}) as { resolved?: Resolved }).resolved ?? {}) as Resolved
   const parsed = parseButton(String(resolved.button_data ?? ""))
-  console.info(`[qqbot] 互动 id=${id} data=${String(resolved.button_data ?? "")} 解析=${parsed ? `${parsed.itemId}/${parsed.status}` : "失败"}`)
+  console.info(`[qqbot] 互动 id=${id} event_id=${eventId || "-"} data=${String(resolved.button_data ?? "")} 解析=${parsed ? `${parsed.itemId}/${parsed.status}` : "失败"}`)
   if (!parsed) {
     await interactionAck(item, id, 0)
-    await answer(item, id, "无法识别的操作。")
+    await answer(item, eventId, "无法识别的操作。")
     return
   }
 
@@ -100,7 +103,7 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
   }
   if (!row) {
     await interactionAck(item, id, 0)
-    await answer(item, id, "事项已不存在。")
+    await answer(item, eventId, "事项已不存在。")
     return
   }
   if (row.status === parsed.status) {
@@ -120,7 +123,7 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
   } catch (err) {
     console.error("[qqbot] 改事项状态失败", err)
     await interactionAck(item, id, 1)
-    await answer(item, id, "改动没有生效，稍后再试。")
+    await answer(item, eventId, "改动没有生效，稍后再试。")
     return
   }
 
@@ -128,7 +131,7 @@ async function onInteraction(item: Item, d: Record<string, unknown>): Promise<vo
   const board = String(section("notify").board_url ?? "").trim()
   const kb = itemKeyboard(parsed.itemId, parsed.status, board ? { label: "打开看板", url: board } : undefined)
   const title = row.title.slice(0, 60)
-  await answer(item, id, `已标记为「${labelOf(parsed.status)}」：**${title}**`, kb)
+  await answer(item, eventId, `已标记为「${labelOf(parsed.status)}」：**${title}**`, kb)
 }
 
 export async function POST(request: Request) {
@@ -164,7 +167,7 @@ export async function POST(request: Request) {
 
   try {
     if (payload.t === "INTERACTION_CREATE") {
-      await onInteraction(item, payload.d ?? {})
+      await onInteraction(item, payload.d ?? {}, String(payload.id ?? ""))
     } else if (payload.t === "C2C_MESSAGE_CREATE") {
       const d = (payload.d ?? {}) as { author?: { user_openid?: string }; id?: string }
       const openid = String(d.author?.user_openid ?? "")
