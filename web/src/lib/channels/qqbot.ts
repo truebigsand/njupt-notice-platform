@@ -150,11 +150,13 @@ function keyboard(link?: { label: string; url: string }, statuses?: StatusButton
   return { content: { rows } }
 }
 
-/** 当前状态之外的三个，恒为三个；库里的状态值认不出时退回前三个可选值。 */
+/** 能手动设的三个；已过期由系统判定，不给按钮。 */
+const MANUAL = STATUSES.filter((s) => s.key !== "expired")
+
+/** 当前状态之外的选项：常态两个，当前状态不在可选项里时列全三个。 */
 function statusButtons(itemId: string | number, current: string): StatusButton[] {
-  const known = STATUSES.some((s) => s.key === current)
-  const pool = known ? STATUSES.filter((s) => s.key !== current) : STATUSES.slice(0, 3)
-  return pool.map((s) => ({ itemId: String(itemId), key: s.key, label: `标为${s.label}` }))
+  const pool = MANUAL.filter((s) => s.key !== current)
+  return (pool.length ? pool : MANUAL).map((s) => ({ itemId: String(itemId), key: s.key, label: `标为${s.label}` }))
 }
 
 /** 点按钮后回的新消息，底部同样两行。 */

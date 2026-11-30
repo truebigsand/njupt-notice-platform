@@ -34,12 +34,13 @@ async function botItem(appid: string): Promise<Item | undefined> {
   return items.find((item) => item.config.appid === appid)
 }
 
-/** 按钮 data 形如 st:<itemId>:<status>；任何一段不对都判无效。 */
+/** 按钮 data 形如 st:<itemId>:<status>；已过期由系统判定，不接受手动设置。 */
 function parseButton(data: string): { itemId: number; status: string } | null {
   const [prefix, rawId, status] = data.split(":")
   if (prefix !== "st" || !rawId || !status) return null
   const itemId = Number(rawId)
   if (!Number.isSafeInteger(itemId) || itemId <= 0) return null
+  if (status === "expired") return null
   if (!STATUSES.some((entry) => entry.key === status)) return null
   return { itemId, status }
 }
@@ -92,11 +93,14 @@ async function onInteraction(item: Item, d: Record<string, unknown>, eventId: st
   }
 
   const resolved = (((d.data ?? {}) as { resolved?: Resolved }).resolved ?? {}) as Resolved
-  const parsed = parseButton(String(resolved.button_data ?? ""))
-  console.info(`[qqbot] 互动 id=${id} event_id=${eventId || "-"} data=${String(resolved.button_data ?? "")} 解析=${parsed ? `${parsed.itemId}/${parsed.status}` : "失败"}`)
+  const buttonData = String(resolved.button_data ?? "")
+  const parsed = parseButton(buttonData)
+  console.info(`[qqbot] 互动 id=${id} event_id=${eventId || "-"} data=${buttonData} 解析=${parsed ? `${parsed.itemId}/${parsed.status}` : "失败"}`)
   if (!parsed) {
     await ack(item, id, 0)
-    await answer(item, eventId, "无法识别的操作。")
+    // 旧消息里残留的「已过期」按钮，明确告诉它为什么不行
+    const reason = buttonData.endsWith(":expired") ? "「已过期」由系统自动判定，不能手动设置。" : "无法识别的操作。"
+    await answer(item, eventId, reason)
     return
   }
 
