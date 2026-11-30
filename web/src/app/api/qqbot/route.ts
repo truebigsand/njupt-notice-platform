@@ -63,7 +63,8 @@ async function answer(item: Item, eventId: string, markdown: string, kb?: unknow
 
 /** 消息按钮互动：改事项状态，改了才回一条新消息，没改只回应。
  *
- * 被动回复要用 event_id，取报文外层的 id；d.id 是互动 id，只能用于 PUT /interactions。
+ * 两个 id 不能混用：报文外层 id 形如 INTERACTION_CREATE:<uuid>，带前缀，是被动回复的 event_id；
+ * d.id 不带前缀，只能用于 PUT /interactions/{id} 回应。
  */
 async function onInteraction(item: Item, d: Record<string, unknown>, eventId: string): Promise<void> {
   const id = String(d.id ?? "")
