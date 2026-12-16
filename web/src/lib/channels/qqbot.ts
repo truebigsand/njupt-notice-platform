@@ -189,7 +189,9 @@ export async function send(item: Item, env: Envelope): Promise<Result> {
   const url = env.notice.url
   const button = url ? { label: env.notice.kind === "due" ? "打开事项" : "打开看板", url } : undefined
   const items = env.notice.items ?? []
-  const only = items.length === 1 ? items[0] : undefined
+  // 状态按钮只挂单事项提醒（到期 / 新事项）；每日摘要这类汇总消息不挂
+  const reminder = env.notice.kind === "due" || env.notice.kind === "new"
+  const only = reminder && items.length === 1 ? items[0] : undefined
   const statuses = only && only.id !== undefined && only.status ? statusButtons(only.id, only.status) : undefined
   const kb = keyboard(button, statuses)
   if ((item.config.format || "markdown") === "markdown" && body.trim()) {
