@@ -57,6 +57,8 @@ deploy/deploy.sh --check    # 只检查迁移与清单，不构建不下发
 
 web 侧的 `lib/db-failover.ts` 每 10 秒探测两台库的 `pg_is_in_recovery()`：可写优先，没有可写就退到可读的副库。主库故障时看板仍可渲染；在 node-a 执行 `pg_ctlcluster 18 main promote` 后写入自动恢复，不需要重启 Pod 或改 k8s 资源。
 
+宿主机 PostgreSQL 的 `listen_addresses` 用 `*`，来源由 `pg_hba.conf` 限制。写到 Tailscale 地址时，若 PostgreSQL 先于 tailscaled 启动会绑定失败而只剩 `127.0.0.1`，从库端口与 web 回退随之失效。
+
 ## 任务队列
 
 web 只负责投递：`task_queue` 表里 `target=worker` 的任务由 `njupt-worker` 用 `FOR UPDATE SKIP LOCKED` 领取执行，`target=collector` 的任务由笔记本上的采集端执行。结果写回同一行的 `result`，页面轮询 `/job/{id}` 取。超过 10 分钟没被执行的，由定时作业里的一轮过期处理判失败。
