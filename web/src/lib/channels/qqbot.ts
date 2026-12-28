@@ -210,7 +210,7 @@ export async function send(item: Item, env: Envelope): Promise<Result> {
     for (let i = 0; i < items.length; i += 1) {
       const one = items[i]
       const statuses = one.id !== undefined && one.status ? statusButtons(one.id, one.status) : undefined
-      const [ok, note] = await sendNotice(item, { ...notice, items: [one] }, keyboard(button, statuses))
+      const [ok, note] = await sendNotice(item, { ...notice, items: [one], notes: [], gaps: [] }, keyboard(button, statuses))
       if (!ok) return [false, `第 ${i + 1}/${items.length} 条：${note}`.slice(0, 300)]
       last = note
     }
