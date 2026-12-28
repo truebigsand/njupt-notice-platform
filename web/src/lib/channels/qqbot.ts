@@ -6,7 +6,7 @@
 
 import { STATUSES } from "@/lib/labels"
 
-import { type Envelope, markdown as renderMarkdown, plain } from "./notice"
+import { type Envelope, type Notice, markdown as renderMarkdown, plain } from "./notice"
 import type { Item } from "./store"
 import { ready } from "./types"
 
@@ -182,28 +182,49 @@ async function postParts(item: Item, body: string, kb: unknown, markdown: boolea
   }
 }
 
-/** 主动消息推给绑定用户：富文本优先，平台拒收则退回纯文本；跳转做成按钮。 */
-export async function send(item: Item, env: Envelope): Promise<Result> {
-  if (!ready(item.type, item.config)) return [false, "机器人 AppID / AppSecret / openid 未配置齐全"]
-  const body = renderMarkdown(env.notice)
-  const url = env.notice.url
-  const button = url ? { label: env.notice.kind === "due" ? "打开事项" : "打开看板", url } : undefined
-  const items = env.notice.items ?? []
-  // 状态按钮只挂单事项提醒（到期 / 新事项）；每日摘要这类汇总消息不挂
-  const reminder = env.notice.kind === "due" || env.notice.kind === "new"
-  const only = reminder && items.length === 1 ? items[0] : undefined
-  const statuses = only && only.id !== undefined && only.status ? statusButtons(only.id, only.status) : undefined
-  const kb = keyboard(button, statuses)
+async function sendNotice(item: Item, notice: Notice, kb: unknown): Promise<Result> {
+  const body = renderMarkdown(notice)
   if ((item.config.format || "markdown") === "markdown" && body.trim()) {
     const [ok, note] = await postParts(item, body, kb, true)
     if (ok) return [true, `md ${note}`]
     const code = /qqbot (\d+)/.exec(note)?.[1] ?? ""
     if (!MD_REJECTED.has(code)) return [false, note]
-    const [ok2, note2] = await postParts(item, plain(env.notice), kb, false)
+    const [ok2, note2] = await postParts(item, plain(notice), kb, false)
     return ok2 ? [true, `纯文本回退(${code}) ${note2}`] : [false, note2]
   }
-  const [ok, note] = await postParts(item, plain(env.notice), kb, false)
+  const [ok, note] = await postParts(item, plain(notice), kb, false)
   return ok ? [true, `bot ${note}`] : [false, note]
+}
+
+/** 主动消息推给绑定用户：富文本优先，平台拒收则退回纯文本；跳转做成按钮。 */
+export async function send(item: Item, env: Envelope): Promise<Result> {
+  if (!ready(item.type, item.config)) return [false, "机器人 AppID / AppSecret / openid 未配置齐全"]
+  const { notice } = env
+  const url = notice.url
+  const button = url ? { label: notice.kind === "due" ? "打开事项" : "打开看板", url } : undefined
+  const items = notice.items ?? []
+  const reminder = notice.kind === "due" || notice.kind === "new"
+  // 多事项（提醒与每日摘要）逐条拆成一条消息，每条带自己的状态按钮
+  if (items.length > 1 && (reminder || notice.kind === "digest")) {
+    let last = ""
+    for (let i = 0; i < items.length; i += 1) {
+      const one = items[i]
+      const statuses = one.id !== undefined && one.status ? statusButtons(one.id, one.status) : undefined
+      const [ok, note] = await sendNotice(item, { ...notice, items: [one] }, keyboard(button, statuses))
+      if (!ok) return [false, `第 ${i + 1}/${items.length} 条：${note}`.slice(0, 300)]
+      last = note
+    }
+    // 每日摘要的其余动态 / 采集缺口不拆，单发一条不带状态按钮的消息
+    if (notice.kind === "digest" && ((notice.notes?.length ?? 0) > 0 || (notice.gaps?.length ?? 0) > 0)) {
+      const [ok, note] = await sendNotice(item, { ...notice, items: [] }, keyboard(button))
+      if (!ok) return [false, `摘要：${note}`.slice(0, 300)]
+      last = note
+    }
+    return [true, `${items.length} 条 · ${last}`.slice(0, 300)]
+  }
+  const only = reminder && items.length === 1 ? items[0] : undefined
+  const statuses = only && only.id !== undefined && only.status ? statusButtons(only.id, only.status) : undefined
+  return sendNotice(item, notice, keyboard(button, statuses))
 }
 
 /** 被动回复，只在收到事件后 60 分钟内可用。绑定确认走这条。 */
