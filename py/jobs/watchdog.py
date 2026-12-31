@@ -18,30 +18,24 @@ from datetime import datetime
 import psycopg
 
 from njupt import db
-from njupt.config import DB_DSN
+from njupt.config import CFG, DB_DSN
 from njupt.notify import notify_sync
 
 DOWN_GRACE_MIN = 8        # 故障持续超过该分钟数才报：跨中继的链路常有几分钟抖动，不报
 
-# 目标清单就是这份部署的固定拓扑，改一次要重新发版，所以写在代码里而不是配置里。
-# QQ 协议端与从库原来写 127.0.0.1，那是探活还跑在 node-a 上时的视角；现在从 Pod 探，
-# 必须写 node-a 的地址，且 NapCat 得继续监听所有接口（默认就是 *:3001）。
-TARGETS = [
-    {"name": "看板", "kind": "http", "url": "https://notice.example.com/", "expect": 200},
-    {"name": "控制台公网", "kind": "http", "url": "https://notice.example.com/healthz", "expect": 200},
-    {"name": "校园网执行端", "kind": "http", "url": "http://192.0.2.30:8088/api/health", "expect": 200},
-    {"name": "QQ协议端", "kind": "tcp", "host": "192.0.2.10", "port": 3001},
-    {"name": "NJUPT数据库主库端口", "kind": "tcp", "host": "192.0.2.20", "port": 5432},
-    {"name": "NJUPT数据库从库端口", "kind": "tcp", "host": "192.0.2.10", "port": 5432},
-    {
-        "name": "定时作业心跳", "kind": "pg",
-        "host": "192.0.2.20", "port": 5432, "user": "njupt_app", "db": "njupt",
-        # 阈值取心跳行自报的 stale_after_sec：改周期只改数据，不改这里
-        "sql": ("select case when last_seen_at > now() - make_interval(secs => stale_after_sec) "
-                "then 'fresh' else 'stale' end from heartbeats where component = 'jobs'"),
-        "expect": "fresh",
-    },
-]
+
+def load_targets() -> list[dict]:
+    """从配置目录 config.toml 的 [[watchdog.targets]] 读取探活目标。
+
+    每项支持 kind = "http" | "tcp" | "pg"，示例：
+      [[watchdog.targets]]
+      name = "看板"
+      kind = "http"
+      url = "https://notice.example.com/"
+      expect = 200
+    """
+    raw = (CFG.get("watchdog") or {}).get("targets")
+    return list(raw) if isinstance(raw, list) else []
 
 
 def detail(e: Exception) -> str:
@@ -113,12 +107,16 @@ def save_state(conn, name: str, ok: bool, note: str, since, alerted_at) -> None:
 
 
 def run_once() -> int:
+    targets = load_targets()
+    if not targets:
+        print("未配置 watchdog.targets，跳过本轮探活")
+        return 0
     conn = db.connect()
     try:
         state = load_state(conn)
         now = datetime.now().astimezone()
         alerts: list[str] = []
-        for t in TARGETS:
+        for t in targets:
             name = t["name"]
             ok, note = probe(t)
             prev = state.get(name) or {}
@@ -144,7 +142,7 @@ def run_once() -> int:
                 alerted = now
             save_state(conn, name, False, note, since, alerted)
         # 目标清单里删掉的名字不再留着
-        keep = {t["name"] for t in TARGETS}
+        keep = {t["name"] for t in targets}
         with conn.cursor() as cur:
             cur.execute("DELETE FROM probe_status WHERE name <> ALL(%s)", (list(keep),))
     finally:
@@ -167,13 +165,14 @@ async def job(_conn) -> dict:
 
 
 def show() -> int:
+    targets = load_targets()
     conn = db.connect()
     try:
         state = load_state(conn)
     finally:
         conn.close()
-    print(f"目标 {len(TARGETS)} 个")
-    for t in TARGETS:
+    print(f"目标 {len(targets)} 个")
+    for t in targets:
         s = state.get(t["name"]) or {}
         mark = "正常" if s.get("ok") else ("故障" if s.get("ok") is False else "未知")
         since = s["since"].astimezone().strftime("%m-%d %H:%M") if s.get("since") else "—"

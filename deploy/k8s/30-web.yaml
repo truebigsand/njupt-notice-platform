@@ -110,7 +110,7 @@ metadata:
     app.kubernetes.io/part-of: njupt
 spec:
   type: ClusterIP
-  # 每台节点上的 gateway 只打本节点的 web，避免 node-b 失联后死端点还在
+  # 每台节点上的入口只打本节点的 web，避免单节点失联后死端点还在
   internalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: njupt-web

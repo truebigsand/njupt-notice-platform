@@ -1,6 +1,7 @@
 #!/bin/bash
 # 宿主 PostgreSQL 的每日备份：整集群 dumpall 兜底 + njupt 单库自定义格式（可单独恢复），镜像到另一台。
-# 装到 node-b 的 /usr/local/bin/pg-daily-backup，由 pg-daily-backup.timer 每天触发。
+# 装到主库节点的 /usr/local/bin/pg-daily-backup，由 pg-daily-backup.timer 每天触发。
+# 需通过环境变量 STANDBY_HOST 指定异机同步目标（如 root@192.0.2.10）。
 #
 # 目录分两层：D 只有 root 能看（放整集群 dump），S 是给 web 容器读的那份（本项目备份 + 元信息）。
 # 之前把整个 D 以 644 挂进对外提供 HTTP 的容器，等于把其它项目的库导出一起交出去了。
@@ -42,11 +43,12 @@ chmod 644 "$J"
 find "$D" -maxdepth 1 -name "all-*.sql.gz*" -mtime +7 -delete
 find "$S" -maxdepth 1 -name "njupt-*.dump*" -mtime +30 -delete
 
-rsync -a --delete-delay "$D/" root@192.0.2.10:/var/backups/pg/
+STANDBY_HOST=${STANDBY_HOST:?请设置 STANDBY_HOST（从库节点 SSH 地址）}
+rsync -a --delete-delay "$D/" "$STANDBY_HOST:/var/backups/pg/"
 
 cd "$D" && sha256sum -c "$(basename "$F").sha256"
 cd "$S" && sha256sum -c "$(basename "$N").sha256"
-ssh -o BatchMode=yes root@192.0.2.10 \
+ssh -o BatchMode=yes "$STANDBY_HOST" \
   "cd /var/backups/pg && sha256sum -c '$(basename "$F").sha256' && cd share && sha256sum -c '$(basename "$N").sha256'"
 
 echo "backup ok $(date -Is) cluster=$(stat -c%s "$F") njupt=$(stat -c%s "$N") bytes"

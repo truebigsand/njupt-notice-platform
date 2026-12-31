@@ -28,7 +28,7 @@ spec:
                 matchExpressions:
                   - key: kubernetes.io/hostname
                     operator: In
-                    values: ["node-a"]
+                    values: ["node-a"]   # 按实际集群节点主机名调整
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000

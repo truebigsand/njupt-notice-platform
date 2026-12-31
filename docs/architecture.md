@@ -58,9 +58,9 @@ Prisma 的 model 名和表名一致，所以 schema 里只在名字不同时才�
 
 ## 探活为什么在集群里
 
-探活原来跑在 node-a 的 systemd timer 上，脚本和配置都在仓库外。迁进 k3s 之后和其余定时任务同一套发布流程，改代码就是改仓库。
+探活原来跑在单台节点的 systemd timer 上，脚本和配置都在仓库外。迁进 k3s 之后和其余定时任务同一套发布流程，改代码就是改仓库。
 
-探活只判断「进程还在、端口能连、页面能开」，不承担业务健康检查。具体每个目标的期望值写在 `py/jobs/watchdog.py` 的目标清单里。
+探活只判断「进程还在、端口能连、页面能开」，不承担业务健康检查。具体每个目标的期望值写在 `config.toml` 的 `[[watchdog.targets]]` 中，由 `py/jobs/watchdog.py` 读取执行。
 
 ## 什么时候跑：只有 schedules 表一处
 
@@ -123,7 +123,7 @@ items_visible  -- NOT EXISTS (停用群)
 
 ## 迁移在哪跑
 
-`deploy/deploy.sh` 在同步完源码后、构建镜像前，用 migrator 身份在本机跑 `prisma migrate deploy`（DSN 从 node-b 的 `/opt/njupt/config/njupt.env` 取）。node-b 上没有 prisma CLI，web 镜像是 standalone，容器里也没有——所以这一步只能在发布脚本里。
+`deploy/deploy.sh` 在同步完源码后、构建镜像前，用 migrator 身份在本机跑 `prisma migrate deploy`（DSN 从构建节点的 `/opt/njupt/config/njupt.env` 取）。构建节点上没有 prisma CLI，web 镜像是 standalone，容器里也没有——所以这一步只能在发布脚本里。
 
 `apply.sh --check` 仍会复核 `_prisma_migrations`，缺一条就停。
 

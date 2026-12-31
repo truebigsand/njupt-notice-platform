@@ -28,7 +28,7 @@ from .reading_parse import (BASE, MIN_WORDS, _SEP_RE, _extract, _text, _words,  
                             norm_url)
 from .reading_notice import SECTIONS, TZ, build_notice
 
-UA = {"User-Agent": "Mozilla/5.0 (compatible; njupt-console/0.1; +https://console.example.com)"}
+UA = {"User-Agent": "Mozilla/5.0 (compatible; njupt-notice-platform/0.1)"}
 MAX_FETCH = 24          # 一轮最多抓多少篇；按板块平分，避免前一个板块吃满预算
 MAX_PAGES = 5           # 分页文章最多跟几页（正文跨页，须拼接）
 

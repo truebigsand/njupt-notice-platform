@@ -11,7 +11,7 @@ __pycache__/
 logs/
 *.log
 .DS_Store
-# 采集端是独立仓库（owner/notice-collector），在它自己的目录里管理
+# 采集端运行目录独立管理，不纳入本仓库
 /notice/
 # 生成物
 src/generated/

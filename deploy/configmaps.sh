@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 把 /opt/njupt/config/config.toml 同步成 ConfigMap；配置内容本身不进 git。
-# 在 node-b 上执行：bash deploy/configmaps.sh
+# 在构建节点上执行：bash deploy/configmaps.sh
 set -euo pipefail
 K=${K:-k3s}
 SRC=${SRC:-/opt/njupt/config/config.toml}

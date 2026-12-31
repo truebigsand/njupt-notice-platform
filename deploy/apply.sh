@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 node-b 上把清单里的镜像标签替换成指定版本并下发。
+# 在构建节点上把清单里的镜像标签替换成指定版本并下发。
 # 用法：apply.sh <tag> [--check]
 #   --check 只做前置检查（迁移是否都已应用、清单能否通过 dry-run），不下发。
 set -euo pipefail

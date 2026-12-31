@@ -59,7 +59,7 @@ async def push(conn) -> dict:
     await alert(
         conn, "push-failing", "[通知平台] 通知发不出去",
         f"最近一小时 {row['n']} 次推送全部失败（QQ 或邮件）。\n"
-        "检查笔记本到 node-a 的 3001 转发是否还在，以及邮件的 SMTP 配置。",
+        "检查笔记本到协议端节点 3001 端口的转发是否还在，以及邮件的 SMTP 配置。",
         since=row["last_ok"],
     )
     return {"action": "alert", "ok": True, "note": f"{row['n']} 次全失败"}
